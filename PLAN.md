@@ -1,0 +1,210 @@
+# roquefort — plan
+
+A Pythonic wrapper for [rust-bio](https://github.com/rust-bio/rust-bio),
+built with [PyO3](https://pyo3.rs/) and [maturin](https://www.maturin.rs/).
+
+This document describes the project goals, the design conventions, the
+current state, and the rollout plan. It is a living document — update it as
+decisions are made and phases land.
+
+## Goals
+
+1. Expose rust-bio's algorithms and data structures to Python with an API
+   that feels native to Python, not a mechanical transliteration of the Rust
+   API.
+2. Be fully tested: the Python test suite mirrors the Rust test suite,
+   so behavior can be trusted to match rust-bio.
+3. Ship as a single, installable abi3 wheel (CPython >= 3.11).
+
+## Non-goals
+
+- Not a Python re-implementation of rust-bio. The Rust code remains the
+  source of truth for all algorithms.
+- Not a reimplementation of rust-htslib (SAM/BAM/CRAM) or similar.
+- No C++ extensions, no per-version wheels (abi3 only).
+
+## Design conventions
+
+These rules apply to every module we wrap. They are the "Pythonic" part of
+the project.
+
+### API shape
+
+- Rust structs with `Default` become keyword-only arguments with Python-style
+  defaults. Example: a Rust `Options` struct with fields `gap_open`,
+  `gap_extend` becomes a function signature like
+  `align(x, y, *, gap_open=-1, gap_extend=-1, ...)`.
+- Builder-style Rust APIs (e.g. `MyersBuilder`) become Python classes with
+  fluent or chainable methods.
+- Rust generics are concretized (e.g. Myers is always `u64`, max 64 symbols);
+  the Python API never exposes a type parameter.
+- Rust iterators become eager lists in v1 (simple, predictable). If a module
+  needs true lazy iteration later, expose it as an iterator protocol
+  (`__iter__`/`__next__`) — but not by default.
+- Rust `Result<T, E>` becomes exceptions. Invalid input raises `ValueError`;
+  type/argument errors raise `TypeError`. No custom exception hierarchy
+  (see "Errors" below).
+- Rust `&[u8]` / `Vec<u8>` become buffer-protocol arguments (`bytes`,
+  `bytearray`, `memoryview`, NumPy `uint8` arrays, `array.array`).
+  No lifetimes at the boundary — everything is owned.
+
+### Errors
+
+- Raise built-in exceptions (`ValueError`, `TypeError`). A custom exception
+  hierarchy was considered but rejected: with abi3, pyo3 does not support
+  subclassing native exception types. Users can catch `ValueError` for all
+  invalid-input conditions.
+- Rust panics (empty/over-long patterns, empty text, no matches) are
+  validated up front and converted to exceptions.
+
+### Scoring functions
+
+- Scoring functions are **constrained**, not arbitrary callables. Arbitrary
+  Python callables would add a Python-callback to every DP cell, be hard to
+  document, and bypass the built-in scoring tables.
+- Named scorers are provided (e.g. `match_mismatch(match=2, mismatch=-1)`,
+  BLOSUM/PAM tables from rust-bio's `scores` module).
+- An opt-in callable escape hatch may be added later, documented as such.
+- `Ukkonen` is restricted to unit cost (the Rust default); `allow_swaps` and
+  `allow_indels` are exposed as boolean flags.
+
+### NumPy interop
+
+- All sequence arguments accept buffer-protocol objects, so NumPy arrays
+  work without conversion.
+- Results are returned as plain Python lists/ints/tuples, not NumPy arrays
+  (predictable, dependency-free). Alignment/stats modules may return NumPy
+  arrays where that is genuinely more natural — decide per module.
+
+### Naming
+
+- Python classes are `CamelCase` (matching Rust names, e.g. `Myers`,
+  `ShiftAnd`); methods are `snake_case` (matching Rust method names).
+- Module-level functions, when added, are `snake_case`.
+
+## Current state (v0.1.0)
+
+Done and committed (`2eac3b5`):
+
+- Scaffolding: maturin mixed layout, abi3-py311, `roquefort._roquefort`
+  native module, `roquefort` pure-Python package.
+- **Pattern matching** wrapped and tested:
+  - `KMP`, `Horspool`, `ShiftAnd`, `BOM`, `BNDM` — exact matching,
+    `find_all(text) -> list[int]`
+  - `Ukkonen` — approximate matching, `find_all_end(pattern, text, k) -> list[(end, distance)]`
+  - `Myers` — approximate matching, `distance`, `find_all_end`,
+    `find_best_end`, `find_all` (with `(start, end, distance)` tuples)
+  - `MyersBuilder` — `ambig()`, `text_wildcard()`, `build()`
+- Test suite (`tests/test_pattern_matching.py`): 40 tests, mirroring the
+  Rust tests in `src/pattern_matching/*`, plus NumPy-input and error-path
+  cases.
+- `README.md`, `PLAN.md`, git repo with one initial commit.
+
+Not done yet: everything else (see roadmap).
+
+## Roadmap
+
+### Phase 2 — Alignment
+
+Rust: `alignment/pairwise`, `alignment/banded`, `alignment/sparse`,
+`alignment/poa`, `alignment/distance`.
+
+Target API (sketch):
+
+```python
+from roquefort import Scoring
+
+scoring = Scoring.match_mismatch(match=2, mismatch=-1, gap_open=-1, gap_extend=-1)
+result = pairwise_align(x, y, scoring, mode="global")   # or local/semi-global
+result.score                                             # int
+result.x, result.y                                       # aligned strings
+```
+
+- Constrained `Scoring` (see above). `match_fn` is never a free callable in
+  the default path.
+- Return a Python dataclass (`AlignmentResult`) with `.score`, `.x`, `.y`,
+  `.operations` rather than a raw Rust struct.
+- POA: `Aligner` class wrapping the Rust partial-order aligner.
+- Mirror Rust tests in `alignment/pairwise/mod.rs`, `banded.rs`, `poa.rs`,
+  `distance.rs`, `sparse.rs`.
+
+### Phase 3 — Data structures
+
+Rust: `suffix_array`, `bwt`, `wavelet_matrix`, `fmindex`, `rank_select`,
+`bit_tree`, `bitenc`, `interpolation_table`, `interval_tree` (AVL + array-backed),
+`qgram_index`, `annot_map`, `smallints`.
+
+- Expose constructors + methods; own the data (no borrowed views).
+- Mirror Rust tests in each module + `tests/data_structures/`.
+
+### Phase 4 — IO
+
+Rust: `io/fasta`, `io/fastq`, `io/fastx`, `io/gff`, `io/bed`, `io/bedpe`, `io/newick`.
+
+- Readers as Python iterators over records (eager lists in v1).
+- Writers as context-managed or explicitly-closed objects.
+- Mirror Rust tests; use the `tests/data_structures` fixtures where they
+  apply.
+
+### Phase 5 — Stats & seq analysis
+
+Rust: `stats/hmm`, `stats/pairhmm`, `stats/bayesian`, `stats/probs`,
+`stats/combinatorics`, `seq_analysis/*`, `scores/*`, `alphabets/*`, `pssm/*`,
+`utils/*`.
+
+- HMM: `Model` classes + `viterbi`/`baum_welch` functions.
+- `alphabets`: DNA/RNA/protein alphabets with `Ambiguous`-style handling.
+- `scores`: PAM/BLOSUM tables as named constants (e.g. `scores.blosum62`).
+- `pssm`: `DNAMotif`/`ProtMotif` matching.
+- `seq_analysis`: GC content, ORF, melting temperature.
+
+### Phase 6 — Polish
+
+- Type stubs (`--generate-stubs` with pyo3's `experimental-inspect`, or
+  hand-written `.pyi`).
+- NumPy-native return types where they are genuinely more natural (stats,
+  alignment matrices).
+- Packaging: release workflow, versioning, CHANGELOG, docs.
+- Fuzz/benchmark parity (Rust-side; Python tests cover behavior, not perf).
+
+## Test strategy
+
+- **Mirror Rust tests**: each Rust `#[test]` in a wrapped module has a
+  corresponding Python test in `tests/`, with the same name and assertions
+  where possible. This is the primary correctness signal.
+- **Parity check**: a small script (or a CI step) that lists Rust test names
+  vs. Python test names per module, so drift is caught early.
+- **Doctests**: where Rust doctests are good examples, surface them as
+  Python docstring examples.
+- **Error paths**: explicitly test that Rust panics are converted to
+  exceptions (empty patterns, over-long patterns, empty text, no matches).
+- **NumPy inputs**: every sequence argument is tested with a NumPy array,
+  not just `bytes`.
+
+## Tooling & CI
+
+- Build: `maturin develop` (local), `maturin build` (wheels).
+- Test: `pytest`.
+- CI (GitHub Actions): build wheels + run pytest across Python 3.11–3.14 on
+  Linux/macOS/Windows.
+- Pre-commit (optional): rustfmt + clippy + pytest.
+
+## Open questions
+
+1. Should the Python API expose the `long::Myers` (unlimited-length patterns)
+   variant? (Currently only `u64`, max 64 symbols.)
+2. Should iterators be lazily returned (iterator protocol) or eager lists?
+   Current: eager lists.
+3. Should `Scoring` accept a callable as an explicit escape hatch?
+4. Should IO readers return generators or lists?
+5. Should stats functions return NumPy arrays or lists?
+6. Package name on PyPI: `roquefort` is a placeholder — confirm.
+
+## Known limitations / trade-offs
+
+- **abi3 + no custom exceptions**: built-in exceptions only.
+- **No custom exception hierarchy**: see above.
+- **Myers is u64-only**: patterns up to 64 symbols (not `long::Myers`).
+- **Eager lists**: no lazy iterators yet.
+- **No type stubs yet**.
+- **No alignment/IO/stats yet**.
