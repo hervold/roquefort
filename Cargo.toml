@@ -1,0 +1,19 @@
+[package]
+name = "roquefort"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "A Pythonic wrapper for the rust-bio bioinformatics library"
+repository = "https://github.com/roquefort-dev/roquefort"
+
+[lib]
+name = "_roquefort"
+crate-type = ["cdylib"]
+
+[dependencies]
+bio = { path = "../rust-bio" }
+pyo3 = { version = "0.26", features = ["extension-module", "abi3-py311"] }
+
+[profile.release]
+lto = true
+codegen-units = 1

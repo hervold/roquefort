@@ -1,0 +1,8 @@
+/target
+/python/roquefort/_roquefort*.so
+*.egg-info
+dist/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
