@@ -11,8 +11,11 @@ Early development. Currently wrapped:
 
 - **Pattern matching**: KMP, Horspool, ShiftAnd, BOM, BNDM, Ukkonen, Myers
   (plus `MyersBuilder` for ambiguity/wildcard support)
+- **Alignment**: pairwise (`Aligner`), banded (`BandedAligner`), partial-order
+  (`POAAligner`), sparse k-mer DP (`lcskpp`, `sdpkpp`, ...), and distance
+  functions (`hamming`, `levenshtein`, ...)
 
-Planned: alignment, data structures, IO, statistics.
+Planned: data structures, IO, statistics.
 
 ## Installation
 
@@ -39,6 +42,30 @@ print(myers.find_all_end(b"CGGTCCTGAGGGATTAGCAC", 2))  # [(11, 2), (12, 2)]
 ```
 
 Sequences may be `bytes`, `bytearray`, `memoryview` or NumPy arrays of `uint8`.
+
+## Alignment
+
+```python
+from roquefort import Aligner, Scoring, hamming, levenshtein
+
+scoring = Scoring.match_mismatch(match_score=1, mismatch_score=-1, gap_open=-5, gap_extend=-1)
+aligner = Aligner(scoring)
+alignment = aligner.global_(b"ACCGTGGAT", b"AAAAACCGTTGAT")
+print(alignment.score)      # -1
+print(alignment.x)          # b'----ACCGTGGAT'
+print(alignment.y)          # b'AAAAACCGTTGAT'
+print(alignment.operations) # [('del', None), ...]
+
+# Distances
+hamming(b"GTCTGCATGCG", b"TTTAGCTAGCG")  # 5
+levenshtein(b"ACCGTGGAT", b"AAAAACCGTTGAT")  # 5
+```
+
+`Alignment` results expose `.score`, `.x`, `.y` (aligned strings with `-` gaps),
+`.operations`, `.path()`, `.cigar(hard_clip=False)`, `.pretty(ncol)` and start/end
+positions. `BandedAligner` is the same API with a k-mer band (much faster for long
+sequences). `POAAligner` builds a partial-order graph from a reference and aligns
+queries against it; see the docstrings for the chainable API.
 
 Invalid input (empty or over-long patterns, empty text, no matches) raises
 `ValueError` instead of panicking. Note that with abi3, pyo3 does not support

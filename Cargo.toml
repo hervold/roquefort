@@ -12,6 +12,7 @@ crate-type = ["cdylib"]
 
 [dependencies]
 bio = { path = "../rust-bio" }
+petgraph = { version = ">=0.4, <0.9", features = ["stable_graph"] }
 pyo3 = { version = "0.26", features = ["extension-module", "abi3-py311"] }
 
 [profile.release]

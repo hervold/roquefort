@@ -18,7 +18,7 @@ use crate::errors::err;
 ///
 /// The buffer must be C-contiguous and of element size 1 (the extraction
 /// itself validates the element size and format).
-fn buffer_to_vec<'py>(py: Python<'py>, buf: &PyBuffer<u8>) -> PyResult<Vec<u8>> {
+pub(crate) fn buffer_to_vec<'py>(py: Python<'py>, buf: &PyBuffer<u8>) -> PyResult<Vec<u8>> {
     let slice = buf
         .as_slice(py)
         .ok_or_else(|| PyErr::new::<PyTypeError, _>("buffer must be C-contiguous"))?;

@@ -100,33 +100,70 @@ Done and committed (`2eac3b5`):
   cases.
 - `README.md`, `PLAN.md`, git repo with one initial commit.
 
+Done in phase 2 (alignment), uncommitted:
+
+- **Pairwise alignment**: `Scoring` (constrained; match/mismatch/gap-open/
+  gap-extend + optional clip penalties, validated up front) and `Aligner`
+  with `global_()` / `semiglobal()` / `local()` / `custom()`. `Alignment`
+  results expose `.score`, `.x`, `.y` (aligned strings with `-` gaps,
+  implicit clipping included), `.operations` (list of `(tag, length)` tuples),
+  `.path()`, `.cigar(hard_clip=False)` (raises `ValueError` for global/local),
+  `.pretty(ncol)`, start/end positions, `.x_aln_len`/`.y_aln_len`, `.mode`,
+  and equality/hash.
+- **Banded alignment**: `BandedAligner` (k-mer band, same API).
+- **Partial-order alignment**: `POAAligner` (chainable: `.global_(q).add_to_graph()`),
+  `PoaAlignment` (`.score`, `.operations`), `.consensus()`, `.graph_dot()`,
+  `.pretty(ncol)`.
+- **Sparse k-mer DP**: `find_kmer_matches`, `hash_kmers`, `lcskpp`, `sdpkpp`,
+  `sdpkpp_union_lcskpp_path`, `expand_kmer_matches`, `SparseAlignmentResult`
+  (`.path`, `.score`, `.dp_vector`).
+- **Distances**: `hamming`, `simd_hamming`, `levenshtein`, `simd_levenshtein`,
+  `bounded_levenshtein` (returns `None` when the distance exceeds `k`).
+- Test suite (`tests/test_alignment.py`): 95 tests, mirroring the Rust tests
+  in `src/alignment/pairwise/mod.rs`, `banded.rs`, `poa.rs`, `sparse.rs` and
+  `distance.rs`, plus NumPy-input and error-path cases.
+
 Not done yet: everything else (see roadmap).
 
 ## Roadmap
 
-### Phase 2 — Alignment
+### Phase 2 — Alignment ✅
 
 Rust: `alignment/pairwise`, `alignment/banded`, `alignment/sparse`,
 `alignment/poa`, `alignment/distance`.
 
-Target API (sketch):
+Implemented API (deviations from the original sketch noted):
 
 ```python
-from roquefort import Scoring
+from roquefort import Aligner, Scoring
 
-scoring = Scoring.match_mismatch(match=2, mismatch=-1, gap_open=-1, gap_extend=-1)
-result = pairwise_align(x, y, scoring, mode="global")   # or local/semi-global
-result.score                                             # int
-result.x, result.y                                       # aligned strings
+scoring = Scoring.match_mismatch(match_score=1, mismatch_score=-1, gap_open=-5, gap_extend=-1)
+aligner = Aligner(scoring)
+result = aligner.global_(x, y)                    # or semiglobal/local/custom
+result.score                                      # int
+result.x, result.y                                # aligned strings (bytes)
+result.operations                                 # [(tag, length), ...]
 ```
 
-- Constrained `Scoring` (see above). `match_fn` is never a free callable in
-  the default path.
-- Return a Python dataclass (`AlignmentResult`) with `.score`, `.x`, `.y`,
-  `.operations` rather than a raw Rust struct.
-- POA: `Aligner` class wrapping the Rust partial-order aligner.
-- Mirror Rust tests in `alignment/pairwise/mod.rs`, `banded.rs`, `poa.rs`,
-  `distance.rs`, `sparse.rs`.
+Deviations from the sketch:
+
+- `Aligner` class with methods instead of a single `pairwise_align` function
+  (mirrors the Rust `Aligner` type; reusable across alignments).
+- `Alignment` is a pyo3 class (with `.score`, `.x`, `.y`, `.operations`,
+  `.path()`, `.cigar()`, `.pretty()`, start/end positions, `.x_aln_len`/`.y_aln_len`)
+  rather than a Python dataclass. pyo3 classes give us `__eq__`/`__hash__`
+  for free and keep the ABI simple.
+- Clip penalties are exposed as explicit `xclip_prefix`/`xclip_suffix`/
+  `yclip_prefix`/`yclip_suffix` keyword arguments on `Scoring` (the Rust
+  `xclip()`/`yclip()` builder shortcuts are not exposed; use the explicit
+  arguments instead).
+- POA: `POAAligner` (chainable) wrapping the Rust partial-order aligner,
+  with `PoaAlignment` results.
+- Sparse k-mer DP and distance functions are exposed as module-level
+  functions.
+
+Mirror Rust tests in `alignment/pairwise/mod.rs`, `banded.rs`, `poa.rs`,
+`distance.rs`, `sparse.rs` — done (95 tests).
 
 ### Phase 3 — Data structures
 
