@@ -5,7 +5,9 @@
 
 //! roquefort — a Pythonic wrapper for the rust-bio bioinformatics library.
 
+mod alphabets;
 mod alignment;
+mod data_structures;
 mod errors;
 mod pattern_matching;
 
@@ -43,6 +45,41 @@ fn _roquefort(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(alignment::sparse::sdpkpp, m)?)?;
     m.add_function(wrap_pyfunction!(alignment::sparse::sdpkpp_union_lcskpp_path, m)?)?;
     m.add_function(wrap_pyfunction!(alignment::sparse::expand_kmer_matches, m)?)?;
+
+    // Data structures
+    m.add_class::<alphabets::Alphabet>()?;
+    m.add_class::<data_structures::interval::Interval>()?;
+    m.add_class::<data_structures::suffix_array::SampledSuffixArray>()?;
+    m.add_class::<data_structures::bwt::Occ>()?;
+    m.add_class::<data_structures::wavelet_matrix::WaveletMatrix>()?;
+    m.add_class::<data_structures::rank_select::RankSelect>()?;
+    m.add_class::<data_structures::bit_tree::MaxBitTree>()?;
+    m.add_class::<data_structures::bit_tree::SumBitTree>()?;
+    m.add_class::<data_structures::bitenc::BitEnc>()?;
+    m.add_class::<data_structures::interpolation_table::InterpolationTable>()?;
+    m.add_class::<data_structures::smallints::SmallInts>()?;
+    m.add_class::<data_structures::interval_tree::IntervalTree>()?;
+    m.add_class::<data_structures::interval_tree::ArrayBackedIntervalTree>()?;
+    m.add_class::<data_structures::interval_tree::IntervalEntry>()?;
+    m.add_class::<data_structures::qgram_index::QGramIndex>()?;
+    m.add_class::<data_structures::qgram_index::Match>()?;
+    m.add_class::<data_structures::qgram_index::ExactMatch>()?;
+    m.add_class::<data_structures::annot_map::AnnotMap>()?;
+    m.add_class::<data_structures::annot_map::AnnotationEntry>()?;
+    m.add_class::<data_structures::fmindex::FMIndex>()?;
+    m.add_class::<data_structures::fmindex::BackwardSearchResult>()?;
+    m.add_class::<data_structures::fmindex::BiInterval>()?;
+    m.add_class::<data_structures::fmindex::Smem>()?;
+    m.add_class::<data_structures::fmindex::FMDIndex>()?;
+
+    m.add_function(wrap_pyfunction!(data_structures::suffix_array::suffix_array, m)?)?;
+    m.add_function(wrap_pyfunction!(data_structures::suffix_array::lcp, m)?)?;
+    m.add_function(wrap_pyfunction!(data_structures::suffix_array::shortest_unique_substrings, m)?)?;
+    m.add_function(wrap_pyfunction!(data_structures::suffix_array::sampled_suffix_array, m)?)?;
+    m.add_function(wrap_pyfunction!(data_structures::bwt::bwt, m)?)?;
+    m.add_function(wrap_pyfunction!(data_structures::bwt::invert_bwt, m)?)?;
+    m.add_function(wrap_pyfunction!(data_structures::bwt::less, m)?)?;
+    m.add_function(wrap_pyfunction!(data_structures::bwt::bwtfind, m)?)?;
 
     Ok(())
 }

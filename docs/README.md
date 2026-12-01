@@ -14,8 +14,13 @@ Early development. Currently wrapped:
 - **Alignment**: pairwise (`Aligner`), banded (`BandedAligner`), partial-order
   (`POAAligner`), sparse k-mer DP (`lcskpp`, `sdpkpp`, ...), and distance
   functions (`hamming`, `levenshtein`, ...)
+- **Data structures**: suffix arrays (`suffix_array`, `lcp`, `SampledSuffixArray`),
+  BWT (`bwt`, `invert_bwt`, `less`, `bwtfind`, `Occ`), `FMIndex`/`FMDIndex`,
+  `WaveletMatrix`, `RankSelect`, bit trees (`MaxBitTree`, `SumBitTree`),
+  `BitEnc`, `InterpolationTable`, interval trees (`IntervalTree`,
+  `ArrayBackedIntervalTree`), `QGramIndex`, `AnnotMap`, `SmallInts`, `Alphabet`
 
-Planned: data structures, IO, statistics.
+Planned: IO, statistics.
 
 ## Installation
 

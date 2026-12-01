@@ -165,7 +165,7 @@ Deviations from the sketch:
 Mirror Rust tests in `alignment/pairwise/mod.rs`, `banded.rs`, `poa.rs`,
 `distance.rs`, `sparse.rs` — done (95 tests).
 
-### Phase 3 — Data structures
+### Phase 3 — Data structures ✅
 
 Rust: `suffix_array`, `bwt`, `wavelet_matrix`, `fmindex`, `rank_select`,
 `bit_tree`, `bitenc`, `interpolation_table`, `interval_tree` (AVL + array-backed),
@@ -173,6 +173,35 @@ Rust: `suffix_array`, `bwt`, `wavelet_matrix`, `fmindex`, `rank_select`,
 
 - Expose constructors + methods; own the data (no borrowed views).
 - Mirror Rust tests in each module + `tests/data_structures/`.
+
+Implemented API (deviations from the original sketch noted):
+
+- `SuffixArray` is a class (mirrors the Rust `SuffixArray` type);
+  `lcp(text, sa)` is a module-level function; `SampledSuffixArray` wraps the
+  Rust `SampledSuffixArray`. `suffix_array(text)` and `sampled_suffix_array(text)`
+  are module-level convenience functions.
+- `bwt(text, sa)`, `invert_bwt(bwt)`, `less(bwt, alphabet)`, `bwtfind(bwt, alphabet)`
+  are module-level functions; `Occ` and `FMIndex`/`FMDIndex` are classes.
+- `WaveletMatrix` mirrors the Rust `WaveletMatrix` with `get`/`rank`/`select`
+  (and `reverse`, `is_empty`, `len`, `get_all`).
+- `RankSelect` is a class (Rust `RankSelect`) with `rank_1`/`rank_0`/`select_1`/
+  `select_0`/`get`, plus `push`/`extend`/`rank`/`select` for building sequences.
+- `BitEnc` mirrors the Rust `BitEnc` (`push`/`push_values`/`set`/`iter`/`get`,
+  `nr_blocks`/`nr_symbols`, `clear`); values are validated against the width.
+- `InterpolationTable` is a class built over a user-supplied function.
+- `IntervalTree` (AVL) and `ArrayBackedIntervalTree` are classes; `IntervalEntry`
+  exposes `interval()`/`start()`/`end()`/`data()`. The array-backed tree requires
+  an explicit `index()` call (raises `ValueError` before indexing).
+- `QGramIndex` is a class; `matches`/`exact_matches` return `Match`/`ExactMatch`
+  objects whose `pattern()`/`text()` are `Interval` objects.
+- `AnnotMap` is a class with `insert(refid, start, end, data)` / `find(refid, start, end)`
+  (end-exclusive) returning `AnnotationEntry` objects.
+- `SmallInts` is a class with `push`/`set`/`get`/`iter`/`decompress`, plus
+  `SmallInts.from_elem` and `SmallInts.with_capacity`.
+- `Alphabet` wraps the Rust `Alphabet` with `insert`, `is_word`, `len`,
+  `is_empty`, `max_symbol`, `intersection`/`difference`/`union`, `__eq__`.
+
+Mirror Rust tests in each module + `tests/data_structures/` — done.
 
 ### Phase 4 — IO
 

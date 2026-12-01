@@ -12,8 +12,49 @@ use crate::alignment::Scoring;
 use crate::errors::err;
 use crate::pattern_matching::buffer_to_vec;
 
-use bio::alignment::poa::{Alignment as RustPoaAlignment, AlignmentOperation, Aligner as RustPoaAligner};
+use bio::alignment::poa::{Alignment as RustPoaAlignment, Aligner as RustPoaAligner};
 use bio::alignment::pairwise::MatchParams;
+
+/// Mirror of rust-bio's private `Alignment::operations` field.
+///
+/// rust-bio's `Alignment` struct keeps `operations` private, so the wrapper
+/// cannot read it directly. The derived `Serialize` impl on `Alignment` is
+/// public, so we serialize the alignment to JSON and deserialize into this
+/// mirror type. This mirrors the Rust test expectations exactly, at the cost
+/// of a small JSON round trip per `.operations` access.
+#[derive(serde::Deserialize)]
+struct PoaAlignmentMirror {
+    operations: Vec<PoaOperationMirror>,
+}
+
+#[derive(serde::Deserialize)]
+enum PoaOperationMirror {
+    Match(Option<(usize, usize)>),
+    Del(Option<(usize, usize)>),
+    Ins(Option<usize>),
+    Xclip(usize),
+    Yclip(usize, usize),
+}
+
+fn operations_of(inner: &RustPoaAlignment) -> Vec<(&'static str, Option<Vec<usize>>)> {
+    let json = serde_json::to_string(inner).expect("serializing POA alignment");
+    let mirror: PoaAlignmentMirror =
+        serde_json::from_str(&json).expect("deserializing POA alignment");
+    mirror
+        .operations
+        .iter()
+        .map(|op| match op {
+            PoaOperationMirror::Match(Some((i, j))) => ("match", Some(vec![*i, *j])),
+            PoaOperationMirror::Match(None) => ("match", None),
+            PoaOperationMirror::Del(Some((i, j))) => ("del", Some(vec![*i, *j])),
+            PoaOperationMirror::Del(None) => ("del", None),
+            PoaOperationMirror::Ins(Some(i)) => ("ins", Some(vec![*i])),
+            PoaOperationMirror::Ins(None) => ("ins", None),
+            PoaOperationMirror::Xclip(n) => ("xclip", Some(vec![*n])),
+            PoaOperationMirror::Yclip(to, from) => ("yclip", Some(vec![*to, *from])),
+        })
+        .collect()
+}
 
 /// A partial-order alignment result.
 ///
@@ -38,22 +79,13 @@ impl PoaAlignment {
     }
 
     /// The alignment operations.
+    ///
+    /// Serialized through rust-bio's public `Serialize` impl (the
+    /// `operations` field is private upstream), so each access performs a
+    /// small JSON round trip.
     #[getter]
     fn operations(&self) -> Vec<(&'static str, Option<Vec<usize>>)> {
-        self.inner
-            .operations
-            .iter()
-            .map(|op| match op {
-                AlignmentOperation::Match(Some((i, j))) => ("match", Some(vec![*i, *j])),
-                AlignmentOperation::Match(None) => ("match", None),
-                AlignmentOperation::Del(Some((i, j))) => ("del", Some(vec![*i, *j])),
-                AlignmentOperation::Del(None) => ("del", None),
-                AlignmentOperation::Ins(Some(i)) => ("ins", Some(vec![*i])),
-                AlignmentOperation::Ins(None) => ("ins", None),
-                AlignmentOperation::Xclip(n) => ("xclip", Some(vec![*n])),
-                AlignmentOperation::Yclip(to, from) => ("yclip", Some(vec![*to, *from])),
-            })
-            .collect()
+        operations_of(&self.inner)
     }
 
     fn __eq__(&self, other: &PoaAlignment) -> bool {
@@ -61,10 +93,11 @@ impl PoaAlignment {
     }
 
     fn __hash__(&self) -> u64 {
+        // rust-bio's `Alignment` derives `Hash`; the derived impl hashes
+        // `score` and `operations`, which is exactly what we want here.
         use std::hash::{Hash, Hasher};
         let mut h = std::collections::hash_map::DefaultHasher::new();
-        self.inner.score.hash(&mut h);
-        self.inner.operations.hash(&mut h);
+        self.inner.hash(&mut h);
         h.finish()
     }
 
