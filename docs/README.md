@@ -7,7 +7,7 @@ Pythonic API built with [PyO3](https://pyo3.rs/) and [maturin](https://www.matur
 
 ## Status
 
-Early development. Currently wrapped:
+Currently wrapped:
 
 - **Pattern matching**: KMP, Horspool, ShiftAnd, BOM, BNDM, Ukkonen, Myers
   (plus `MyersBuilder` for ambiguity/wildcard support)
@@ -37,7 +37,8 @@ Early development. Currently wrapped:
   `protein_alphabet`, ...) with IUPAC handling (`dna_complement`, `dna_revcomp`,
   `rna_revcomp`, `dna_iupac_mask`)
 
-Planned: type stubs, NumPy-native returns, packaging.
+Shipped in v0.1.0: hand-written type stubs (PEP 561) and NumPy-native returns
+for the stats algorithms.
 
 ## Installation
 
@@ -78,11 +79,24 @@ hmm = HMM(
 )
 path, log_prob = hmm.viterbi([2, 2, 1, 0, 1, 3, 2, 0, 0])
 
+# forward/backward return a (time x state) float64 array and the log probability
+table, log_prob = hmm.forward([2, 2, 1, 0, 1, 3, 2, 0, 0])
+
+# baum_welch returns (pi, transitions, observations, ends) as float64 arrays
+pi, transitions, observations, ends = hmm.baum_welch([2, 2, 1, 0, 1, 3, 2, 0, 0])
+
 # Bayesian statistics
 bf = BayesFactor(0.5, 0.1)
 print(bf.value, bf.evidence_kass_raftery())  # 5.0 positive
-print(expected_fdr([0.1, 0.0, 0.25]))
+print(expected_fdr([0.1, 0.0, 0.25]))  # 1-D float64 array
 ```
+
+`forward`/`backward` return a `[time × state]` array on the **linear scale**
+(values are not log-transformed); the second element is the log-likelihood of
+the sequence. `baum_welch` returns initial probabilities, transition rows,
+observation rows and end probabilities on the **linear scale** (one column per
+distinct observation in the sequence). `viterbi` returns the Viterbi path and
+the log-probability, as before.
 
 ## Sequence analysis
 
@@ -171,11 +185,30 @@ Readers accept either a path (`str` or `pathlib.Path`) or a buffer-protocol
 object (`bytes`, `bytearray`, `memoryview`, NumPy arrays, ...). Writers are
 path-only and flush on `close()` (or on context-manager exit).
 
+## Type stubs
+
+`roquefort` ships hand-written type stubs (`_roquefort.pyi`, `__init__.pyi`)
+plus a `py.typed` marker (PEP 561), so type checkers (mypy, pyright) understand
+the API without any extra configuration. Sequences are accepted as `bytes`,
+`bytearray`, `memoryview` or NumPy `uint8` arrays.
+
 ## Testing
 
 ```bash
 python -m pytest
 ```
+
+The test suite mirrors the Rust tests one-to-one (same names, same assertions).
+Benchmarks and fuzzing are not re-implemented at the Python level — they live
+in the upstream [rust-bio](https://github.com/rust-bio/rust-bio) repository;
+Python tests cover behavior, not performance.
+
+## Releases
+
+Releases are cut by pushing a `v*` tag; the release workflow
+(`.github/workflows/release.yml`) builds the abi3 wheel, verifies the tag
+matches `pyproject.toml`, and publishes to PyPI. Versioning follows
+[Semantic Versioning](https://semver.org/); see `CHANGELOG.md`.
 
 ## License
 

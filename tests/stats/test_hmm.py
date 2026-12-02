@@ -49,16 +49,32 @@ def test_discrete_forward_equals_backward_toy_example():
 def test_baum_welch_toy_example():
     hmm = toy_hmm()
     pi, transitions, observations_hat, end = hmm.baum_welch([2, 2, 1, 0])
+    assert isinstance(pi, np.ndarray)
+    assert isinstance(transitions, np.ndarray)
+    assert isinstance(observations_hat, np.ndarray)
+    assert isinstance(end, np.ndarray)
     # initial probs must be valid
-    assert sum(pi) == pytest.approx(1.0, abs=1e-4)
+    assert pi.sum() == pytest.approx(1.0, abs=1e-4)
     # transition rows must be valid
     for row in transitions:
-        assert sum(row) == pytest.approx(1.0, abs=1e-4)
+        assert row.sum() == pytest.approx(1.0, abs=1e-4)
     # observation rows must be valid (one column per distinct observation in the sequence)
     for row in observations_hat:
-        assert sum(row) == pytest.approx(1.0, abs=1e-4)
+        assert row.sum() == pytest.approx(1.0, abs=1e-4)
     # end probs are 1.0 for this non-opt-end model
-    assert end == [1.0, 1.0]
+    assert np.allclose(end, [1.0, 1.0])
+
+
+def test_forward_backward_return_numpy_arrays():
+    hmm = toy_hmm()
+    table, log_prob = hmm.forward([2, 2, 1, 0])
+    assert isinstance(table, np.ndarray)
+    assert table.shape == (4, 2)
+    assert table.dtype == np.float64
+    assert isinstance(log_prob, float)
+    table, log_prob = hmm.backward([2, 2, 1, 0])
+    assert isinstance(table, np.ndarray)
+    assert table.shape == (4, 2)
 
 
 def test_viterbi_numpy_observations():

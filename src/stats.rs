@@ -20,6 +20,23 @@ use bio::stats::hmm::discrete_emission::Model as DiscreteEmissionModel;
 use bio::stats::hmm::{backward as backward_inner, baum_welch as baum_welch_inner, forward as forward_inner, viterbi as viterbi_inner};
 use bio::stats::LogProb;
 
+/// Build a 1-D ``float64`` NumPy array from a slice of ``f64``.
+///
+/// NumPy is imported lazily so the rest of the module does not depend on it
+/// at import time.
+fn numpy_array_1d<'py>(py: Python<'py>, values: &[f64]) -> PyResult<Bound<'py, PyAny>> {
+    let numpy = py.import("numpy")?;
+    let arr = numpy.getattr("array")?.call1((values.to_vec(),))?;
+    Ok(arr)
+}
+
+/// Build a 2-D ``float64`` NumPy array (shape ``(rows, cols)``) from rows.
+fn numpy_array_2d<'py>(py: Python<'py>, rows: &[Vec<f64>]) -> PyResult<Bound<'py, PyAny>> {
+    let numpy = py.import("numpy")?;
+    let arr = numpy.getattr("array")?.call1((rows.to_vec(),))?;
+    Ok(arr)
+}
+
 // ---------------------------------------------------------------------------
 // Combinatorics
 // ---------------------------------------------------------------------------
@@ -79,11 +96,11 @@ pub fn scaled_combinations(n: u64, k: u64, scale: f64) -> f64 {
 ///
 /// Returns
 /// -------
-/// list[float]
+/// numpy.ndarray
 ///     Expected FDR for each PEP, in the same order, as linear probabilities
-///     in ``[0, 1]``.
+///     in ``[0, 1]`` (float64, shape ``(n,)``).
 #[pyfunction]
-pub fn expected_fdr(peps: Vec<f64>) -> PyResult<Vec<f64>> {
+pub fn expected_fdr<'py>(py: Python<'py>, peps: Vec<f64>) -> PyResult<Bound<'py, PyAny>> {
     let mut peps_ln = Vec::with_capacity(peps.len());
     for &p in &peps {
         if !(0.0..=1.0).contains(&p) || p.is_nan() {
@@ -95,7 +112,8 @@ pub fn expected_fdr(peps: Vec<f64>) -> PyResult<Vec<f64>> {
         peps_ln.push(LogProb::from(bio::stats::Prob(p)));
     }
     let fdrs = expected_fdr_inner(&peps_ln);
-    Ok(fdrs.iter().map(|l| l.exp()).collect())
+    let values: Vec<f64> = fdrs.iter().map(|l| l.exp()).collect();
+    numpy_array_1d(py, &values)
 }
 
 /// A Bayes factor between two pieces of evidence.
@@ -302,13 +320,13 @@ impl HMM {
     ///
     /// Returns
     /// -------
-    /// tuple[list[list[float]], float]
-    ///     The forward probability matrix (log scale, ``time x state``) and
-    ///     the log-probability of the observations.
-    fn forward(&self, observations: Vec<usize>) -> PyResult<(Vec<Vec<f64>>, f64)> {
+    /// tuple[numpy.ndarray, float]
+    ///     The forward probability matrix (linear scale, ``time x state``)
+    ///     and the log-probability of the observations.
+    fn forward<'py>(&self, py: Python<'py>, observations: Vec<usize>) -> PyResult<(Bound<'py, PyAny>, f64)> {
         check_observations(&observations, self.num_observations)?;
         let (table, log_prob) = forward_inner(&self.inner, &observations);
-        Ok((array2_to_vec(&table), *log_prob))
+        Ok((numpy_array_2d(py, &array2_to_vec(&table))?, *log_prob))
     }
 
     /// Backward algorithm.
@@ -320,13 +338,13 @@ impl HMM {
     ///
     /// Returns
     /// -------
-    /// tuple[list[list[float]], float]
-    ///     The backward probability matrix (log scale, ``time x state``) and
-    ///     the log-probability of the observations.
-    fn backward(&self, observations: Vec<usize>) -> PyResult<(Vec<Vec<f64>>, f64)> {
+    /// tuple[numpy.ndarray, float]
+    ///     The backward probability matrix (linear scale, ``time x state``)
+    ///     and the log-probability of the observations.
+    fn backward<'py>(&self, py: Python<'py>, observations: Vec<usize>) -> PyResult<(Bound<'py, PyAny>, f64)> {
         check_observations(&observations, self.num_observations)?;
         let (table, log_prob) = backward_inner(&self.inner, &observations);
-        Ok((array2_to_vec(&table), *log_prob))
+        Ok((numpy_array_2d(py, &array2_to_vec(&table))?, *log_prob))
     }
 
     /// One step of the Baum-Welch algorithm.
@@ -338,19 +356,19 @@ impl HMM {
     ///
     /// Returns
     /// -------
-    /// tuple[list[float], list[list[float]], list[list[float]], list[float]]
+    /// tuple[numpy.ndarray, numpy.ndarray, numpy.ndarray, numpy.ndarray]
     ///     ``(initial, transitions, observations_hat, end)`` — the estimated
     ///     initial state distribution, transition matrix, observation matrix
     ///     and end probabilities, all on the linear (probability) scale.
-    fn baum_welch(&self, observations: Vec<usize>) -> PyResult<(Vec<f64>, Vec<Vec<f64>>, Vec<Vec<f64>>, Vec<f64>)> {
+    fn baum_welch<'py>(&self, py: Python<'py>, observations: Vec<usize>) -> PyResult<(Bound<'py, PyAny>, Bound<'py, PyAny>, Bound<'py, PyAny>, Bound<'py, PyAny>)> {
         check_observations(&observations, self.num_observations)?;
         let (pi_hat, transitions_hat, observations_hat, end_hat) =
             baum_welch_inner(&self.inner, &observations);
         Ok((
-            array1_to_vec(&pi_hat),
-            array2_to_vec(&transitions_hat),
-            array2_to_vec(&observations_hat),
-            array1_to_vec(&end_hat),
+            numpy_array_1d(py, &array1_to_vec(&pi_hat))?,
+            numpy_array_2d(py, &array2_to_vec(&transitions_hat))?,
+            numpy_array_2d(py, &array2_to_vec(&observations_hat))?,
+            numpy_array_1d(py, &array1_to_vec(&end_hat))?,
         ))
     }
 

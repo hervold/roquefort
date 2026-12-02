@@ -182,8 +182,9 @@ Implemented API (deviations from the original sketch noted):
   are module-level convenience functions.
 - `bwt(text, sa)`, `invert_bwt(bwt)`, `less(bwt, alphabet)`, `bwtfind(bwt, alphabet)`
   are module-level functions; `Occ` and `FMIndex`/`FMDIndex` are classes.
-- `WaveletMatrix` mirrors the Rust `WaveletMatrix` with `get`/`rank`/`select`
-  (and `reverse`, `is_empty`, `len`, `get_all`).
+- `WaveletMatrix` mirrors the Rust `WaveletMatrix` with `rank` and `width`
+  (the Rust type has no `get`/`select`/`reverse`/`len` to expose; the text
+  itself is not retained).
 - `RankSelect` is a class (Rust `RankSelect`) with `rank_1`/`rank_0`/`select_1`/
   `select_0`/`get`, plus `push`/`extend`/`rank`/`select` for building sequences.
 - `BitEnc` mirrors the Rust `BitEnc` (`push`/`push_values`/`set`/`iter`/`get`,
@@ -297,14 +298,28 @@ Mirror Rust tests in `stats/hmm/mod.rs`, `stats/combinatorics.rs`,
 `alphabets/{dna,rna,protein}.rs`, `pattern_matching/pssm/{dnamotif,protmotif}.rs`
 — done (78 tests).
 
-### Phase 6 — Polish
+### Phase 6 — Polish ✅
 
-- Type stubs (`--generate-stubs` with pyo3's `experimental-inspect`, or
-  hand-written `.pyi`).
-- NumPy-native return types where they are genuinely more natural (stats,
-  alignment matrices).
-- Packaging: release workflow, versioning, CHANGELOG, docs.
-- Fuzz/benchmark parity (Rust-side; Python tests cover behavior, not perf).
+- Type stubs — hand-written `.pyi` (`python/roquefort/_roquefort.pyi` and
+  `__init__.pyi`, both checked with `mypy --strict`) plus a `py.typed` marker
+  (PEP 561). pyo3's `--generate-stubs` (experimental-inspect) was not used:
+  it is experimental/incomplete and only works with inline Rust modules, not
+  the function-based `#[pymodule] fn _roquefort(...)` used here.
+- NumPy-native return types — `expected_fdr` returns a 1-D `float64` array;
+  `HMM.forward`/`backward` return `([time × state] float64 array, log-prob)`;
+  `HMM.baum_welch` returns `(pi, transitions, observations, ends)` as NumPy
+  arrays (linear scale). Arrays are built at runtime via `py.import("numpy")`
+  (numpy>=1.24 is a hard dependency); no new crates. Alignment matrices are
+  intentionally not returned: rust-bio keeps the DP matrix private (internal
+  `Vec<TracebackCell>`), so there is nothing to expose.
+- Packaging — `CHANGELOG.md` (0.1.0 entry), `LICENSE` (MIT), release workflow
+  (`.github/workflows/release.yml`: tag-push → abi3 wheel build → PyPI publish,
+  with a tag/version check), CI workflow (`.github/workflows/ci.yml`: pytest
+  across Python 3.11–3.14 on Linux/macOS/Windows + mypy on the stubs), README
+  updated (type stubs, NumPy returns, testing, releases sections).
+- Fuzz/benchmark parity — deliberately not re-implemented at the Python level:
+  benchmarks and fuzzing live in the upstream rust-bio repository. Python
+  tests cover behavior, not performance.
 
 ## Test strategy
 

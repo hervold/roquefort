@@ -8,6 +8,7 @@ version = "0.1.0"
 description = "A Pythonic wrapper for the rust-bio bioinformatics library"
 readme = "docs/README.md"
 license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.11"
 dependencies = ["numpy>=1.24"]
 

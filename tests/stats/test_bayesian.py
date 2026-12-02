@@ -1,5 +1,6 @@
 """Tests for Bayesian statistics (mirrors Rust tests in rust-bio's ``stats/bayesian/``)."""
 
+import numpy as np
 import pytest
 
 from roquefort import BayesFactor, expected_fdr
@@ -9,6 +10,9 @@ def test_expected_fdr():
     # mirrors test_expected_fdr in stats/bayesian/mod.rs
     peps = [0.1, 0.0, 0.25]
     fdrs = expected_fdr(peps)
+    assert isinstance(fdrs, np.ndarray)
+    assert fdrs.dtype == np.float64
+    assert fdrs.shape == (3,)
     # FDR is monotonically non-decreasing in the PEP threshold
     assert fdrs[0] == pytest.approx(0.05, abs=1e-9)
     assert fdrs[1] == pytest.approx(0.0, abs=1e-9)
