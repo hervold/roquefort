@@ -23,8 +23,21 @@ Early development. Currently wrapped:
   `FastxReader`, `FastaWriter`, `FastqWriter`, `FastxWriter`), GFF (`GffReader`,
   `GffWriter`), BED/BEDPE (`BedReader`, `BedpeReader`, `BedWriter`, `BedpeWriter`),
   Newick trees (`NewickTree`)
+- **Stats**: discrete-emission HMM (`HMM` with `viterbi`/`forward`/`backward`/
+  `baum_welch`), combinatorics (`combinations`, `combinations_with_repl`,
+  `scaled_combinations`), Bayesian statistics (`BayesFactor`, `expected_fdr`)
+- **Sequence analysis**: GC content (`gc_content`, `gc3_content`), ORF finding
+  (`OrfFinder`, `Orf`), nearest-neighbor melting temperature (`tm_nn`,
+  `TmNnParams`)
+- **Scores**: PAM/BLOSUM tables (`blosum30`, `blosum45`, `blosum62`, `pam40`,
+  `pam120`, `pam200`, `pam250`)
+- **PSSM**: `DNAMotif`/`ProtMotif` matching (`score`, `info_content`,
+  `degenerate_consensus`)
+- **Alphabets**: DNA/RNA/protein alphabets (`dna_alphabet`, `rna_alphabet`,
+  `protein_alphabet`, ...) with IUPAC handling (`dna_complement`, `dna_revcomp`,
+  `rna_revcomp`, `dna_iupac_mask`)
 
-Planned: statistics.
+Planned: type stubs, NumPy-native returns, packaging.
 
 ## Installation
 
@@ -51,6 +64,57 @@ print(myers.find_all_end(b"CGGTCCTGAGGGATTAGCAC", 2))  # [(11, 2), (12, 2)]
 ```
 
 Sequences may be `bytes`, `bytearray`, `memoryview` or NumPy arrays of `uint8`.
+
+## Stats
+
+```python
+from roquefort import HMM, BayesFactor, expected_fdr
+
+# Discrete-emission HMM
+hmm = HMM(
+    [[0.5, 0.5], [0.4, 0.6]],
+    [[0.2, 0.3, 0.3, 0.2], [0.3, 0.2, 0.2, 0.3]],
+    [0.5, 0.5],
+)
+path, log_prob = hmm.viterbi([2, 2, 1, 0, 1, 3, 2, 0, 0])
+
+# Bayesian statistics
+bf = BayesFactor(0.5, 0.1)
+print(bf.value, bf.evidence_kass_raftery())  # 5.0 positive
+print(expected_fdr([0.1, 0.0, 0.25]))
+```
+
+## Sequence analysis
+
+```python
+from roquefort import OrfFinder, TmNnParams, gc_content, tm_nn
+
+print(gc_content(b"ACGTACGT"))  # 0.5
+print(tm_nn(b"CGTTCCAAAGATGTGGGCATGAGCTTAC"))  # ~60.32
+
+finder = OrfFinder(["ATG"], ["TAA", "TAG", "TGA"], 30)
+for orf in finder.find_all(b"AAATGCAAACGTTAATGCAAACAAATGAAATATAA" + b"A" * 20):
+    print(orf.start, orf.end, orf.length())
+```
+
+## Scores
+
+```python
+from roquefort import blosum62, pam40
+
+print(blosum62("H", "H"))  # 8
+print(pam40("A", "*"))    # -15
+```
+
+## PSSM
+
+```python
+from roquefort import DNAMotif
+
+motif = DNAMotif.from_seqs([b"ATGC", b"ATGC"])
+print(motif.info_content(), motif.degenerate_consensus())
+print(motif.score(b"GGGGATGCGGGG").loc)  # 4
+```
 
 ## Alignment
 

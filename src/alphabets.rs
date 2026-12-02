@@ -103,3 +103,104 @@ impl Alphabet {
         format!("Alphabet({:?})", symbols)
     }
 }
+
+// ---------------------------------------------------------------------------
+// Phase 5: alphabet constructors and IUPAC utilities
+// ---------------------------------------------------------------------------
+
+/// The DNA alphabet (ACGTacgt).
+#[pyfunction]
+pub fn dna_alphabet() -> Alphabet {
+    Alphabet {
+        inner: bio::alphabets::dna::alphabet(),
+    }
+}
+
+/// The DNA alphabet including the N symbol (ACGTNacgtn).
+#[pyfunction]
+pub fn dna_n_alphabet() -> Alphabet {
+    Alphabet {
+        inner: bio::alphabets::dna::n_alphabet(),
+    }
+}
+
+/// The full IUPAC DNA alphabet (ACGTRYSWKMBDHVNZacgtryswkmbdhvnz).
+#[pyfunction]
+pub fn dna_iupac_alphabet() -> Alphabet {
+    Alphabet {
+        inner: bio::alphabets::dna::iupac_alphabet(),
+    }
+}
+
+/// The RNA alphabet (ACGUacgu).
+#[pyfunction]
+pub fn rna_alphabet() -> Alphabet {
+    Alphabet {
+        inner: bio::alphabets::rna::alphabet(),
+    }
+}
+
+/// The RNA alphabet including the N symbol (ACGUNNacgun).
+#[pyfunction]
+pub fn rna_n_alphabet() -> Alphabet {
+    Alphabet {
+        inner: bio::alphabets::rna::n_alphabet(),
+    }
+}
+
+/// The full IUPAC RNA alphabet.
+#[pyfunction]
+pub fn rna_iupac_alphabet() -> Alphabet {
+    Alphabet {
+        inner: bio::alphabets::rna::iupac_alphabet(),
+    }
+}
+
+/// The protein alphabet (20 standard amino acids, upper case).
+#[pyfunction]
+pub fn protein_alphabet() -> Alphabet {
+    Alphabet {
+        inner: bio::alphabets::protein::alphabet(),
+    }
+}
+
+/// The protein alphabet including ambiguous symbols (B, Z, X, *).
+#[pyfunction]
+pub fn protein_iupac_alphabet() -> Alphabet {
+    Alphabet {
+        inner: bio::alphabets::protein::iupac_alphabet(),
+    }
+}
+
+/// IUPAC complement of a single DNA symbol (case preserved; N -> N).
+#[pyfunction]
+pub fn dna_complement(a: u8) -> u8 {
+    bio::alphabets::dna::complement(a)
+}
+
+/// Reverse complement of a DNA sequence.
+#[pyfunction]
+pub fn dna_revcomp(py: Python<'_>, text: PyBuffer<u8>) -> PyResult<Vec<u8>> {
+    let text = buffer_to_vec(py, &text)?;
+    Ok(bio::alphabets::dna::revcomp(text))
+}
+
+/// Map a DNA symbol to a bit mask over the four bases (A=0b0001, C=0b0010,
+/// G=0b0100, T=0b1000). Unknown symbols return 0.
+#[pyfunction]
+pub fn dna_iupac_mask(a: u8) -> u8 {
+    bio::alphabets::dna::iupac_mask(a)
+}
+
+/// IUPAC complement of a single RNA symbol (case preserved; N -> N).
+#[pyfunction]
+pub fn rna_complement(a: u8) -> u8 {
+    bio::alphabets::rna::complement(a)
+}
+
+/// Reverse complement of an RNA sequence.
+#[pyfunction]
+pub fn rna_revcomp(py: Python<'_>, text: PyBuffer<u8>) -> PyResult<Vec<u8>> {
+    let text = buffer_to_vec(py, &text)?;
+    Ok(bio::alphabets::rna::revcomp(text))
+}

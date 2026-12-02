@@ -234,7 +234,7 @@ Mirror Rust tests in `io/fasta.rs`, `io/fastq.rs`, `io/fastx.rs`, `io/gff.rs`,
 `io/bed.rs`, `io/bedpe.rs`, `io/newick.rs` (newick has no unit tests in
 rust-bio; covered via doc examples) — done (95 tests).
 
-### Phase 5 — Stats & seq analysis
+### Phase 5 — Stats & seq analysis ✅
 
 Rust: `stats/hmm`, `stats/pairhmm`, `stats/bayesian`, `stats/probs`,
 `stats/combinatorics`, `seq_analysis/*`, `scores/*`, `alphabets/*`, `pssm/*`,
@@ -245,6 +245,57 @@ Rust: `stats/hmm`, `stats/pairhmm`, `stats/bayesian`, `stats/probs`,
 - `scores`: PAM/BLOSUM tables as named constants (e.g. `scores.blosum62`).
 - `pssm`: `DNAMotif`/`ProtMotif` matching.
 - `seq_analysis`: GC content, ORF, melting temperature.
+
+Implemented API (deviations from the original sketch noted):
+
+- **HMM** (`HMM`): wraps `bio::stats::hmm::discrete_emission::Model` (not the
+  trainable `discrete_emission_opt_end` variant, which prints to stdout on
+  `train_baum_welch`). Constructor takes linear transition/observation/initial
+  probabilities as nested lists or NumPy arrays (validated rectangular and
+  consistent). `viterbi(observations)` returns `(path, log_prob)`;
+  `forward(observations)`/`backward(observations)` return
+  `(prob_table, log_prob)`; `baum_welch(observations)` returns
+  `(pi, transitions, observations_hat, end)` with linear probabilities.
+  `num_states`/`num_observations` getters. Gaussian emissions are excluded
+  (the wrapper would need a Python-side `Normal` type).
+- **Combinatorics**: `combinations(n, k)`, `combinations_with_repl(n, k)`,
+  `scaled_combinations(n, k, scale)` — module-level functions.
+- **Bayesian**: `expected_fdr(peps)` (linear probabilities in [0, 1], returns
+  linear probabilities), `BayesFactor` class (`value` getter,
+  `evidence_kass_raftery()` returning the string form).
+- **seq_analysis**: `gc_content`/`gc3_content` (module-level), `tm_nn(sequence,
+  c_sequence=None, params=None)` (returns `f64`), `OrfFinder`/`Orf` classes
+  (`find_all(sequence)` returns a list of `Orf` objects with `start`/`end`/
+  `offset`/`length()`/`sequence(seq)`). `TmNnParams` is a class with
+  keyword-only args mirroring the Rust fields (defaults: DNA_NN3, DNA_DE1,
+  Na=50 mM, dnac1=dnac2=25 nM, saltcorr=5, strict, shift=0); `nn_table`/
+  `de_table` are accepted as strings (e.g. `"dna_nn3"`). `NnTable`/`DeTable`
+  classes are exposed standalone for parsing.
+- **Scores**: module-level `blosum30`/`blosum45`/`blosum62`/`pam40`/`pam120`/
+  `pam200`/`pam250` functions taking single-character symbols (`bytes` or
+  `str`). Lowercase symbols are rejected (rust-bio panics on them).
+- **PSSM**: `DNAMotif`/`ProtMotif` classes with `from_seqs(seqs, pseudos=None)`
+  staticmethod (pseudos length = monomer count: 4 for DNA, 20 for protein),
+  `len()`, `scores()`, `min_score`/`max_score`, `info_content()`,
+  `degenerate_consensus()`, `score(seq)` -> `ScoredPos` (`loc`/`sum`/`scores`).
+- **Alphabets**: `dna_alphabet()`/`dna_n_alphabet()`/`dna_iupac_alphabet()`/
+  `rna_alphabet()`/`rna_n_alphabet()`/`rna_iupac_alphabet()`/
+  `protein_alphabet()`/`protein_iupac_alphabet()` (all return `Alphabet`
+  instances), plus `dna_complement`/`dna_revcomp`/`dna_iupac_mask`/
+  `rna_complement`/`rna_revcomp`.
+
+Exclusions (documented): `stats/pairhmm` (trait-based: `EmissionParameters`/
+`GapParameters`/`StartEndGapParameters` — needs Rust-side trait impls),
+`stats/probs` (`Prob`/`LogProb` newtypes not in the PLAN bullets), `utils/*`
+(`scan`/`prescan`/`trim_newline` not in the PLAN bullets), `utils/text.rs`
+(not in PLAN bullets).
+
+Mirror Rust tests in `stats/hmm/mod.rs`, `stats/combinatorics.rs`,
+`stats/bayesian/mod.rs`, `stats/bayesian/bayes_factors.rs`,
+`seq_analysis/gc.rs`, `seq_analysis/orf.rs`,
+`seq_analysis/melting_temp.rs`, `scores/{blosum30,blosum45,blosum62,pam40,pam120,pam200,pam250}.rs`,
+`alphabets/{dna,rna,protein}.rs`, `pattern_matching/pssm/{dnamotif,protmotif}.rs`
+— done (78 tests).
 
 ### Phase 6 — Polish
 

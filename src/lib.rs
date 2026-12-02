@@ -11,6 +11,10 @@ mod data_structures;
 mod errors;
 mod io;
 mod pattern_matching;
+mod pssm;
+mod scores;
+mod seq_analysis;
+mod stats;
 
 use pyo3::prelude::*;
 
@@ -101,6 +105,53 @@ fn _roquefort(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(data_structures::bwt::invert_bwt, m)?)?;
     m.add_function(wrap_pyfunction!(data_structures::bwt::less, m)?)?;
     m.add_function(wrap_pyfunction!(data_structures::bwt::bwtfind, m)?)?;
+
+    // Alphabets: DNA/RNA/protein constructors + IUPAC utilities
+    m.add_function(wrap_pyfunction!(alphabets::dna_alphabet, m)?)?;
+    m.add_function(wrap_pyfunction!(alphabets::dna_n_alphabet, m)?)?;
+    m.add_function(wrap_pyfunction!(alphabets::dna_iupac_alphabet, m)?)?;
+    m.add_function(wrap_pyfunction!(alphabets::rna_alphabet, m)?)?;
+    m.add_function(wrap_pyfunction!(alphabets::rna_n_alphabet, m)?)?;
+    m.add_function(wrap_pyfunction!(alphabets::rna_iupac_alphabet, m)?)?;
+    m.add_function(wrap_pyfunction!(alphabets::protein_alphabet, m)?)?;
+    m.add_function(wrap_pyfunction!(alphabets::protein_iupac_alphabet, m)?)?;
+    m.add_function(wrap_pyfunction!(alphabets::dna_complement, m)?)?;
+    m.add_function(wrap_pyfunction!(alphabets::dna_revcomp, m)?)?;
+    m.add_function(wrap_pyfunction!(alphabets::dna_iupac_mask, m)?)?;
+    m.add_function(wrap_pyfunction!(alphabets::rna_complement, m)?)?;
+    m.add_function(wrap_pyfunction!(alphabets::rna_revcomp, m)?)?;
+
+    // Sequence analysis
+    m.add_function(wrap_pyfunction!(seq_analysis::gc_content, m)?)?;
+    m.add_function(wrap_pyfunction!(seq_analysis::gc3_content, m)?)?;
+    m.add_function(wrap_pyfunction!(seq_analysis::tm_nn, m)?)?;
+    m.add_class::<seq_analysis::NnTablePy>()?;
+    m.add_class::<seq_analysis::DeTablePy>()?;
+    m.add_class::<seq_analysis::TmNnParams>()?;
+    m.add_class::<seq_analysis::Orf>()?;
+    m.add_class::<seq_analysis::OrfFinder>()?;
+
+    // Scores
+    m.add_function(wrap_pyfunction!(scores::blosum30, m)?)?;
+    m.add_function(wrap_pyfunction!(scores::blosum45, m)?)?;
+    m.add_function(wrap_pyfunction!(scores::blosum62, m)?)?;
+    m.add_function(wrap_pyfunction!(scores::pam40, m)?)?;
+    m.add_function(wrap_pyfunction!(scores::pam120, m)?)?;
+    m.add_function(wrap_pyfunction!(scores::pam200, m)?)?;
+    m.add_function(wrap_pyfunction!(scores::pam250, m)?)?;
+
+    // PSSM
+    m.add_class::<pssm::DNAMotif>()?;
+    m.add_class::<pssm::ProtMotif>()?;
+    m.add_class::<pssm::ScoredPos>()?;
+
+    // Stats
+    m.add_function(wrap_pyfunction!(stats::combinations, m)?)?;
+    m.add_function(wrap_pyfunction!(stats::combinations_with_repl, m)?)?;
+    m.add_function(wrap_pyfunction!(stats::scaled_combinations, m)?)?;
+    m.add_function(wrap_pyfunction!(stats::expected_fdr, m)?)?;
+    m.add_class::<stats::BayesFactor>()?;
+    m.add_class::<stats::HMM>()?;
 
     Ok(())
 }

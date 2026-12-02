@@ -834,6 +834,7 @@ dependencies = [
  "bio",
  "bv",
  "csv",
+ "ndarray",
  "petgraph",
  "pyo3",
  "serde",
