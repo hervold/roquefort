@@ -11,8 +11,9 @@ name = "_roquefort"
 crate-type = ["cdylib"]
 
 [dependencies]
-bio = { path = "../rust-bio" }
-petgraph = { version = ">=0.4, <0.9", features = ["stable_graph"] }
+csv = "1.1"
+bio = { path = "../rust-bio", features = ["phylogeny"] }
+petgraph = { version = ">=0.5, <0.7", features = ["stable_graph"] }
 bv = { version = "0.11", features = ["serde"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"

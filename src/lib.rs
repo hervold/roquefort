@@ -9,6 +9,7 @@ mod alphabets;
 mod alignment;
 mod data_structures;
 mod errors;
+mod io;
 mod pattern_matching;
 
 use pyo3::prelude::*;
@@ -76,6 +77,26 @@ fn _roquefort(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(data_structures::suffix_array::lcp, m)?)?;
     m.add_function(wrap_pyfunction!(data_structures::suffix_array::shortest_unique_substrings, m)?)?;
     m.add_function(wrap_pyfunction!(data_structures::suffix_array::sampled_suffix_array, m)?)?;
+
+    // IO
+    m.add_class::<io::fasta::FastaRecord>()?;
+    m.add_class::<io::fasta::FastaReader>()?;
+    m.add_class::<io::fasta::FastaWriter>()?;
+    m.add_class::<io::fastq::FastqRecord>()?;
+    m.add_class::<io::fastq::FastqReader>()?;
+    m.add_class::<io::fastq::FastqWriter>()?;
+    m.add_class::<io::fastx::FastxRecord>()?;
+    m.add_class::<io::fastx::FastxReader>()?;
+    m.add_class::<io::gff::GffRecord>()?;
+    m.add_class::<io::gff::GffReader>()?;
+    m.add_class::<io::gff::GffWriter>()?;
+    m.add_class::<io::bed::BedRecord>()?;
+    m.add_class::<io::bed::BedReader>()?;
+    m.add_class::<io::bed::BedWriter>()?;
+    m.add_class::<io::bedpe::BedpeRecord>()?;
+    m.add_class::<io::bedpe::BedpeReader>()?;
+    m.add_class::<io::bedpe::BedpeWriter>()?;
+    m.add_class::<io::newick::NewickTree>()?;
     m.add_function(wrap_pyfunction!(data_structures::bwt::bwt, m)?)?;
     m.add_function(wrap_pyfunction!(data_structures::bwt::invert_bwt, m)?)?;
     m.add_function(wrap_pyfunction!(data_structures::bwt::less, m)?)?;

@@ -203,14 +203,36 @@ Implemented API (deviations from the original sketch noted):
 
 Mirror Rust tests in each module + `tests/data_structures/` — done.
 
-### Phase 4 — IO
+### Phase 4 — IO ✅
 
 Rust: `io/fasta`, `io/fastq`, `io/fastx`, `io/gff`, `io/bed`, `io/bedpe`, `io/newick`.
 
-- Readers as Python iterators over records (eager lists in v1).
+- Readers as Python classes with `.records()` (eager lists in v1).
 - Writers as context-managed or explicitly-closed objects.
 - Mirror Rust tests; use the `tests/data_structures` fixtures where they
   apply.
+
+Implemented API (deviations from the original sketch noted):
+
+- Readers accept a path (`str` or `os.PathLike`) or a buffer-protocol
+  object (`bytes`, `bytearray`, `memoryview`, NumPy arrays, ...) with the
+  content. Writers are path-only.
+- Records are classes with getters/setters and `__eq__`/`__hash__`/`__repr__`/
+  `__str__` (FASTA/FASTQ/FASTX). GFF attributes are returned as a dict mapping
+  key -> list of values (multi-value keys preserved).
+- Writers: `write(record)`, `flush()` (FASTA/FASTQ only — the underlying
+  `common::Writer` has no flush for BED/BEDPE/GFF; `close()` drops the inner
+  writer which flushes on drop), `close()`, context manager.
+- `FastxWriter` is a Python-level helper (rust-bio has no FASTX writer):
+  delegates to `FastaWriter`/`FastqWriter`, switches by record kind, raises
+  `ValueError` if a file mixes kinds.
+- `NewickTree` is read-only; `nodes()`/`edges()` return lists of node names
+  (edges are `(parent, child, length)` tuples), `taxa()` returns leaf nodes,
+  `root()` returns the unique node with no incoming edge.
+
+Mirror Rust tests in `io/fasta.rs`, `io/fastq.rs`, `io/fastx.rs`, `io/gff.rs`,
+`io/bed.rs`, `io/bedpe.rs`, `io/newick.rs` (newick has no unit tests in
+rust-bio; covered via doc examples) — done (95 tests).
 
 ### Phase 5 — Stats & seq analysis
 

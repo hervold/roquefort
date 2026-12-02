@@ -19,8 +19,12 @@ Early development. Currently wrapped:
   `WaveletMatrix`, `RankSelect`, bit trees (`MaxBitTree`, `SumBitTree`),
   `BitEnc`, `InterpolationTable`, interval trees (`IntervalTree`,
   `ArrayBackedIntervalTree`), `QGramIndex`, `AnnotMap`, `SmallInts`, `Alphabet`
+- **IO**: FASTA/FASTQ/FASTX readers and writers (`FastaReader`, `FastqReader`,
+  `FastxReader`, `FastaWriter`, `FastqWriter`, `FastxWriter`), GFF (`GffReader`,
+  `GffWriter`), BED/BEDPE (`BedReader`, `BedpeReader`, `BedWriter`, `BedpeWriter`),
+  Newick trees (`NewickTree`)
 
-Planned: IO, statistics.
+Planned: statistics.
 
 ## Installation
 
@@ -75,6 +79,33 @@ queries against it; see the docstrings for the chainable API.
 Invalid input (empty or over-long patterns, empty text, no matches) raises
 `ValueError` instead of panicking. Note that with abi3, pyo3 does not support
 subclassing native exceptions, so built-in exceptions are used throughout.
+
+## IO
+
+```python
+from roquefort import FastaReader, FastaWriter, GffReader, NewickTree
+
+# Read records from a path (or an in-memory buffer)
+records = FastaReader("example.fasta").records()
+for record in records:
+    print(record.id, record.desc, record.seq)
+
+# Write records
+with FastaWriter("out.fasta") as writer:
+    writer.write(records[0])
+
+# GFF attributes come back as {key: [values]}
+gff = GffReader("example.gff").records()
+print(gff[0].attributes)  # {'ID': ['PRO_0000148105'], 'Note': ['ATP-dependent protease subunit HslV']}
+
+# Newick trees
+tree = NewickTree.from_file("tree.nwk")
+print(tree.num_nodes(), tree.taxa(), tree.root())
+```
+
+Readers accept either a path (`str` or `pathlib.Path`) or a buffer-protocol
+object (`bytes`, `bytearray`, `memoryview`, NumPy arrays, ...). Writers are
+path-only and flush on `close()` (or on context-manager exit).
 
 ## Testing
 
