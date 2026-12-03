@@ -1,9 +1,11 @@
 # roquefort
 
-A Pythonic wrapper for the [rust-bio](https://github.com/rust-bio/rust-bio) bioinformatics library.
+A Pythonic wrapper for the [rust-bio](https://github.com/rust-bio/rust-bio) bioinformatics library.  (Note: currently, `Cargo.toml` points at my repo at `https://github.com/hervold/rust-bio.git`)
 
 `roquefort` exposes rust-bio's algorithms and data structures through a
 Pythonic API built with [PyO3](https://pyo3.rs/) and [maturin](https://www.maturin.rs/).
+
+Why "roquefort?"  Monty Python's Cheese Shop skit, a rust is a fungus, so blue cheese, and all of that is biology - I dunno, man.
 
 ## Status
 
