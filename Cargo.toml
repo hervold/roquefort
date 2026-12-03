@@ -1,0 +1,25 @@
+[package]
+name = "roquefort"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "A Pythonic wrapper for the rust-bio bioinformatics library"
+repository = "https://github.com/roquefort-dev/roquefort"
+
+[lib]
+name = "_roquefort"
+crate-type = ["cdylib"]
+
+[dependencies]
+csv = "1.1"
+bio = { git = "https://github.com/hervold/rust-bio.git", branch = "melting-temp", features = ["phylogeny"] }
+ndarray = "0.17"
+petgraph = { version = ">=0.5, <0.7", features = ["stable_graph"] }
+bv = { version = "0.11", features = ["serde"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+pyo3 = { version = "0.26", features = ["extension-module", "abi3-py311", "py-clone"] }
+
+[profile.release]
+lto = true
+codegen-units = 1
