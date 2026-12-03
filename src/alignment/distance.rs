@@ -5,11 +5,10 @@
 
 //! Pythonic wrappers for the rust-bio distance functions.
 
-use pyo3::buffer::PyBuffer;
 use pyo3::prelude::*;
 
 use crate::errors::err;
-use crate::pattern_matching::buffer_to_vec;
+use crate::seq::Seq;
 
 use bio::alignment::distance::{self, simd};
 
@@ -17,63 +16,48 @@ use bio::alignment::distance::{self, simd};
 ///
 /// The two strings must be the same length.
 #[pyfunction]
-pub fn hamming(py: Python<'_>, x: PyBuffer<u8>, y: PyBuffer<u8>) -> PyResult<u64> {
-    let x = buffer_to_vec(py, &x)?;
-    let y = buffer_to_vec(py, &y)?;
-    if x.len() != y.len() {
+pub fn hamming(x: Seq, y: Seq) -> PyResult<u64> {
+    if x.bytes.len() != y.bytes.len() {
         return err(format!(
             "hamming distance cannot be calculated for texts of different length ({}!={})",
-            x.len(),
-            y.len()
+            x.bytes.len(),
+            y.bytes.len()
         ));
     }
-    Ok(distance::hamming(x.as_slice(), y.as_slice()))
+    Ok(distance::hamming(x.bytes.as_slice(), y.bytes.as_slice()))
 }
 
 /// SIMD-accelerated Hamming distance between two strings.
 ///
 /// The two strings must be the same length.
 #[pyfunction]
-pub fn simd_hamming(py: Python<'_>, x: PyBuffer<u8>, y: PyBuffer<u8>) -> PyResult<u64> {
-    let x = buffer_to_vec(py, &x)?;
-    let y = buffer_to_vec(py, &y)?;
-    if x.len() != y.len() {
+pub fn simd_hamming(x: Seq, y: Seq) -> PyResult<u64> {
+    if x.bytes.len() != y.bytes.len() {
         return err(format!(
             "simd hamming distance cannot be calculated for texts of different length ({}!={})",
-            x.len(),
-            y.len()
+            x.bytes.len(),
+            y.bytes.len()
         ));
     }
-    Ok(simd::hamming(x.as_slice(), y.as_slice()))
+    Ok(simd::hamming(x.bytes.as_slice(), y.bytes.as_slice()))
 }
 
 /// Levenshtein (edit) distance between two strings (scalar).
 #[pyfunction]
-pub fn levenshtein(py: Python<'_>, x: PyBuffer<u8>, y: PyBuffer<u8>) -> PyResult<u32> {
-    let x = buffer_to_vec(py, &x)?;
-    let y = buffer_to_vec(py, &y)?;
-    Ok(distance::levenshtein(x.as_slice(), y.as_slice()))
+pub fn levenshtein(x: Seq, y: Seq) -> PyResult<u32> {
+    Ok(distance::levenshtein(x.bytes.as_slice(), y.bytes.as_slice()))
 }
 
 /// SIMD-accelerated Levenshtein (edit) distance between two strings.
 #[pyfunction]
-pub fn simd_levenshtein(py: Python<'_>, x: PyBuffer<u8>, y: PyBuffer<u8>) -> PyResult<u32> {
-    let x = buffer_to_vec(py, &x)?;
-    let y = buffer_to_vec(py, &y)?;
-    Ok(simd::levenshtein(x.as_slice(), y.as_slice()))
+pub fn simd_levenshtein(x: Seq, y: Seq) -> PyResult<u32> {
+    Ok(simd::levenshtein(x.bytes.as_slice(), y.bytes.as_slice()))
 }
 
 /// SIMD-accelerated bounded Levenshtein (edit) distance between two strings.
 ///
 /// Returns `None` if the distance is greater than `k`.
 #[pyfunction]
-pub fn bounded_levenshtein(
-    py: Python<'_>,
-    x: PyBuffer<u8>,
-    y: PyBuffer<u8>,
-    k: u32,
-) -> PyResult<Option<u32>> {
-    let x = buffer_to_vec(py, &x)?;
-    let y = buffer_to_vec(py, &y)?;
-    Ok(simd::bounded_levenshtein(x.as_slice(), y.as_slice(), k))
+pub fn bounded_levenshtein(x: Seq, y: Seq, k: u32) -> PyResult<Option<u32>> {
+    Ok(simd::bounded_levenshtein(x.bytes.as_slice(), y.bytes.as_slice(), k))
 }

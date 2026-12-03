@@ -5,12 +5,11 @@
 
 //! Pythonic wrappers for the rust-bio sparse alignment algorithms.
 
-use pyo3::buffer::PyBuffer;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
 use crate::errors::err;
-use crate::pattern_matching::buffer_to_vec;
+use crate::seq::Seq;
 
 use bio::alignment::sparse::{
     self, SparseAlignmentResult as RustSparseAlignmentResult,
@@ -73,14 +72,11 @@ fn check_sorted_matches(matches: &[(u32, u32)]) -> PyResult<()> {
 /// Returns a list of `(x, y)` tuples (positions in seq1 and seq2).
 #[pyfunction]
 pub fn find_kmer_matches(
-    py: Python<'_>,
-    seq1: PyBuffer<u8>,
-    seq2: PyBuffer<u8>,
+    seq1: Seq,
+    seq2: Seq,
     k: usize,
 ) -> PyResult<Vec<(u32, u32)>> {
-    let seq1 = buffer_to_vec(py, &seq1)?;
-    let seq2 = buffer_to_vec(py, &seq2)?;
-    Ok(sparse::find_kmer_matches(seq1.as_slice(), seq2.as_slice(), k))
+    Ok(sparse::find_kmer_matches(seq1.bytes.as_slice(), seq2.bytes.as_slice(), k))
 }
 
 /// Creates a hash map containing all the k-mers in the sequence.
@@ -88,16 +84,15 @@ pub fn find_kmer_matches(
 /// Returns a dict mapping each k-mer (`bytes`) to the list of positions where
 /// it occurs.
 #[pyfunction]
-pub fn hash_kmers(
-    py: Python<'_>,
-    seq: PyBuffer<u8>,
-    k: usize,
-) -> PyResult<Py<PyDict>> {
-    let seq = buffer_to_vec(py, &seq)?;
-    let map = sparse::hash_kmers(seq.as_slice(), k);
+pub fn hash_kmers(py: Python<'_>, seq: Seq, k: usize) -> PyResult<Py<PyDict>> {
+    let map = sparse::hash_kmers(seq.bytes.as_slice(), k);
     let dict = PyDict::new(py);
     for (kmer, positions) in map {
-        dict.set_item(kmer.to_vec(), positions)?;
+        let kmer_seq = Seq {
+            bytes: kmer.to_vec(),
+            echo: seq.echo,
+        };
+        dict.set_item(kmer_seq.to_py(py)?, positions)?;
     }
     Ok(dict.into())
 }
@@ -163,19 +158,16 @@ pub fn sdpkpp_union_lcskpp_path(
 /// Expand k-mer matches allowing up to `allowed_mismatches` mismatches.
 #[pyfunction]
 pub fn expand_kmer_matches(
-    py: Python<'_>,
-    seq1: PyBuffer<u8>,
-    seq2: PyBuffer<u8>,
+    seq1: Seq,
+    seq2: Seq,
     k: usize,
     matches: Vec<(u32, u32)>,
     allowed_mismatches: usize,
 ) -> PyResult<Vec<(u32, u32)>> {
-    let seq1 = buffer_to_vec(py, &seq1)?;
-    let seq2 = buffer_to_vec(py, &seq2)?;
     check_sorted_matches(&matches)?;
     Ok(sparse::expand_kmer_matches(
-        seq1.as_slice(),
-        seq2.as_slice(),
+        seq1.bytes.as_slice(),
+        seq2.bytes.as_slice(),
         k,
         matches.as_slice(),
         allowed_mismatches,

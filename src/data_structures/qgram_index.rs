@@ -5,11 +5,10 @@
 
 //! Pythonic wrapper for the rust-bio `QGramIndex`.
 
-use pyo3::buffer::PyBuffer;
 use pyo3::prelude::*;
 
 use crate::errors::err;
-use crate::pattern_matching::buffer_to_vec;
+use crate::seq::Seq;
 
 /// An interval, consisting of a start and stop position (the latter exclusive).
 ///
@@ -71,19 +70,22 @@ impl ExactMatch {
     }
 
     /// The substring of the text covered by this match.
-    fn get_text<'py>(&self, py: Python<'py>, text: PyBuffer<u8>) -> PyResult<Vec<u8>> {
-        let text = buffer_to_vec(py, &text)?;
+    fn get_text<'py>(&self, py: Python<'py>, text: Seq) -> PyResult<Bound<'py, PyAny>> {
         let start = self.text.start as usize;
         let end = self.text.end as usize;
-        if end > text.len() {
+        if end > text.bytes.len() {
             return err(format!(
                 "match interval [{}, {}) out of range of text of length {}",
                 start,
                 end,
-                text.len()
+                text.bytes.len()
             ));
         }
-        Ok(text[start..end].to_vec())
+        Seq {
+            bytes: text.bytes[start..end].to_vec(),
+            echo: text.echo,
+        }
+        .to_py(py)
     }
 
     fn __repr__(&self) -> String {
@@ -97,7 +99,7 @@ pub struct QGramIndex {
     inner: bio::data_structures::qgram_index::QGramIndex,
     q: u32,
     alphabet: bio::alphabets::Alphabet,
-    text: Vec<u8>,
+    text: Seq,
 }
 
 impl QGramIndex {
@@ -149,17 +151,15 @@ impl QGramIndex {
     #[new]
     #[pyo3(signature = (q, text, alphabet))]
     fn new(
-        py: Python<'_>,
         q: u32,
-        text: PyBuffer<u8>,
+        text: Seq,
         alphabet: &crate::alphabets::Alphabet,
     ) -> PyResult<Self> {
-        let text = buffer_to_vec(py, &text)?;
         Self::check_q(q, alphabet.inner())?;
-        Self::validate_text(&text, alphabet.inner())?;
+        Self::validate_text(&text.bytes, alphabet.inner())?;
         let inner = bio::data_structures::qgram_index::QGramIndex::new(
             q,
-            text.as_slice(),
+            text.bytes.as_slice(),
             alphabet.inner(),
         );
         Ok(QGramIndex {
@@ -175,18 +175,16 @@ impl QGramIndex {
     #[staticmethod]
     #[pyo3(signature = (q, text, alphabet, max_count))]
     fn with_max_count(
-        py: Python<'_>,
         q: u32,
-        text: PyBuffer<u8>,
+        text: Seq,
         alphabet: &crate::alphabets::Alphabet,
         max_count: usize,
     ) -> PyResult<Self> {
-        let text = buffer_to_vec(py, &text)?;
         Self::check_q(q, alphabet.inner())?;
-        Self::validate_text(&text, alphabet.inner())?;
+        Self::validate_text(&text.bytes, alphabet.inner())?;
         let inner = bio::data_structures::qgram_index::QGramIndex::with_max_count(
             q,
-            text.as_slice(),
+            text.bytes.as_slice(),
             alphabet.inner(),
             max_count,
         );
@@ -212,13 +210,11 @@ impl QGramIndex {
     /// q-grams.
     fn matches(
         &self,
-        py: Python<'_>,
-        pattern: PyBuffer<u8>,
+        pattern: Seq,
         min_count: usize,
     ) -> PyResult<Vec<Match>> {
-        let pattern = buffer_to_vec(py, &pattern)?;
-        Self::validate_pattern(&pattern, &self.alphabet)?;
-        let matches = self.inner.matches(&pattern, min_count);
+        Self::validate_pattern(&pattern.bytes, &self.alphabet)?;
+        let matches = self.inner.matches(&pattern.bytes, min_count);
         Ok(matches
             .into_iter()
             .map(|m| Match {
@@ -238,12 +234,10 @@ impl QGramIndex {
     /// Return exact matches (substrings) of the given pattern.
     fn exact_matches(
         &self,
-        py: Python<'_>,
-        pattern: PyBuffer<u8>,
+        pattern: Seq,
     ) -> PyResult<Vec<ExactMatch>> {
-        let pattern = buffer_to_vec(py, &pattern)?;
-        Self::validate_pattern(&pattern, &self.alphabet)?;
-        let matches = self.inner.exact_matches(&pattern);
+        Self::validate_pattern(&pattern.bytes, &self.alphabet)?;
+        let matches = self.inner.exact_matches(&pattern.bytes);
         Ok(matches
             .into_iter()
             .map(|m| ExactMatch {
@@ -260,11 +254,11 @@ impl QGramIndex {
     }
 
     /// The text the index was built on.
-    fn text(&self) -> Vec<u8> {
-        self.text.clone()
+    fn text<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        self.text.to_py(py)
     }
 
     fn __repr__(&self) -> String {
-        format!("QGramIndex(q={}, text_len={})", self.q, self.text.len())
+        format!("QGramIndex(q={}, text_len={})", self.q, self.text.bytes.len())
     }
 }

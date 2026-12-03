@@ -5,23 +5,21 @@
 
 //! Pythonic wrappers for the rust-bio suffix array algorithms.
 
-use pyo3::buffer::PyBuffer;
 use pyo3::prelude::*;
 
 use crate::errors::err;
-use crate::pattern_matching::buffer_to_vec;
+use crate::seq::Seq;
 
 /// Construct the suffix array for `text` (SAIS algorithm).
 ///
 /// The text must end with a sentinel symbol (lexicographically smallest),
 /// e.g. `$`. Returns a list of suffix positions.
 #[pyfunction]
-pub fn suffix_array(py: Python<'_>, text: PyBuffer<u8>) -> PyResult<Vec<usize>> {
-    let text = buffer_to_vec(py, &text)?;
-    if text.is_empty() {
+pub fn suffix_array(text: Seq) -> PyResult<Vec<usize>> {
+    if text.bytes.is_empty() {
         return err("text cannot be empty");
     }
-    Ok(bio::data_structures::suffix_array::suffix_array(&text))
+    Ok(bio::data_structures::suffix_array::suffix_array(&text.bytes))
 }
 
 /// Construct the LCP array for `text` given its suffix array `pos`.
@@ -30,19 +28,18 @@ pub fn suffix_array(py: Python<'_>, text: PyBuffer<u8>) -> PyResult<Vec<usize>> 
 /// LCP array (a list of signed values; -1 marks positions without a
 /// predecessor).
 #[pyfunction]
-pub fn lcp(py: Python<'_>, text: PyBuffer<u8>, pos: Vec<usize>) -> PyResult<Vec<isize>> {
-    let text = buffer_to_vec(py, &text)?;
-    if text.is_empty() {
+pub fn lcp(text: Seq, pos: Vec<usize>) -> PyResult<Vec<isize>> {
+    if text.bytes.is_empty() {
         return err("text cannot be empty");
     }
-    if text.len() != pos.len() {
+    if text.bytes.len() != pos.len() {
         return err(format!(
             "text length ({}) does not match suffix array length ({})",
-            text.len(),
+            text.bytes.len(),
             pos.len()
         ));
     }
-    let lcp = bio::data_structures::suffix_array::lcp(&text, &pos);
+    let lcp = bio::data_structures::suffix_array::lcp(&text.bytes, &pos);
     Ok(lcp.decompress())
 }
 
@@ -125,32 +122,30 @@ impl SampledSuffixArray {
 #[pyfunction]
 #[pyo3(signature = (text, bwt, less, occ, sampling_rate))]
 pub fn sampled_suffix_array(
-    py: Python<'_>,
-    text: PyBuffer<u8>,
-    bwt: Vec<u8>,
+    text: Seq,
+    bwt: Seq,
     less: Vec<usize>,
     occ: &crate::data_structures::bwt::Occ,
     sampling_rate: usize,
 ) -> PyResult<SampledSuffixArray> {
-    let text = buffer_to_vec(py, &text)?;
-    if text.is_empty() {
+    if text.bytes.is_empty() {
         return err("text cannot be empty");
     }
     if sampling_rate == 0 {
         return err("sampling_rate must be >= 1");
     }
-    if bwt.len() != text.len() {
+    if bwt.bytes.len() != text.bytes.len() {
         return err(format!(
             "BWT length ({}) does not match text length ({})",
-            bwt.len(),
-            text.len()
+            bwt.bytes.len(),
+            text.bytes.len()
         ));
     }
     use bio::data_structures::suffix_array::SuffixArray;
-    let sa = bio::data_structures::suffix_array::suffix_array(&text);
+    let sa = bio::data_structures::suffix_array::suffix_array(&text.bytes);
     let sampled = sa.sample(
-        &text,
-        bwt.clone(),
+        &text.bytes,
+        bwt.bytes.clone(),
         less.clone(),
         occ.inner().clone(),
         sampling_rate,

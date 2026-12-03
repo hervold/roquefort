@@ -13,6 +13,7 @@ mod io;
 mod pattern_matching;
 mod pssm;
 mod scores;
+mod seq;
 mod seq_analysis;
 mod stats;
 

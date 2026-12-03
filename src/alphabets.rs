@@ -9,10 +9,9 @@
 //! q-gram index). The full alphabet API (DNA/RNA/protein alphabets with
 //! ambiguous-symbol handling) lands in phase 5.
 
-use pyo3::buffer::PyBuffer;
 use pyo3::prelude::*;
 
-use crate::pattern_matching::buffer_to_vec;
+use crate::seq::Seq;
 
 /// A set of symbols (an alphabet), mirroring rust-bio's `Alphabet`.
 ///
@@ -39,10 +38,9 @@ impl Alphabet {
 impl Alphabet {
     /// Create a new alphabet from the given symbols.
     #[new]
-    fn new(py: Python<'_>, symbols: PyBuffer<u8>) -> PyResult<Self> {
-        let symbols = buffer_to_vec(py, &symbols)?;
+    fn new(symbols: Seq) -> PyResult<Self> {
         Ok(Alphabet {
-            inner: bio::alphabets::Alphabet::new(symbols),
+            inner: bio::alphabets::Alphabet::new(symbols.bytes),
         })
     }
 
@@ -52,9 +50,8 @@ impl Alphabet {
     }
 
     /// Check whether `text` is a word over this alphabet.
-    fn is_word(&self, py: Python<'_>, text: PyBuffer<u8>) -> PyResult<bool> {
-        let text = buffer_to_vec(py, &text)?;
-        Ok(self.inner.is_word(text))
+    fn is_word(&self, text: Seq) -> PyResult<bool> {
+        Ok(self.inner.is_word(text.bytes))
     }
 
     /// Number of symbols in the alphabet.
@@ -180,9 +177,16 @@ pub fn dna_complement(a: u8) -> u8 {
 
 /// Reverse complement of a DNA sequence.
 #[pyfunction]
-pub fn dna_revcomp(py: Python<'_>, text: PyBuffer<u8>) -> PyResult<Vec<u8>> {
-    let text = buffer_to_vec(py, &text)?;
-    Ok(bio::alphabets::dna::revcomp(text))
+pub fn dna_revcomp<'py>(
+    py: Python<'py>,
+    text: Seq,
+) -> PyResult<Bound<'py, PyAny>> {
+    let bytes = bio::alphabets::dna::revcomp(text.bytes);
+    Seq {
+        bytes,
+        echo: text.echo,
+    }
+    .to_py(py)
 }
 
 /// Map a DNA symbol to a bit mask over the four bases (A=0b0001, C=0b0010,
@@ -200,7 +204,14 @@ pub fn rna_complement(a: u8) -> u8 {
 
 /// Reverse complement of an RNA sequence.
 #[pyfunction]
-pub fn rna_revcomp(py: Python<'_>, text: PyBuffer<u8>) -> PyResult<Vec<u8>> {
-    let text = buffer_to_vec(py, &text)?;
-    Ok(bio::alphabets::rna::revcomp(text))
+pub fn rna_revcomp<'py>(
+    py: Python<'py>,
+    text: Seq,
+) -> PyResult<Bound<'py, PyAny>> {
+    let bytes = bio::alphabets::rna::revcomp(text.bytes);
+    Seq {
+        bytes,
+        echo: text.echo,
+    }
+    .to_py(py)
 }

@@ -12,11 +12,10 @@ pub mod distance;
 pub mod poa;
 pub mod sparse;
 
-use pyo3::buffer::PyBuffer;
 use pyo3::prelude::*;
 
 use crate::errors::err;
-use crate::pattern_matching::buffer_to_vec;
+use crate::seq::Seq;
 
 use bio::alignment::pairwise::banded::Aligner as BandedAlignerRust;
 use bio::alignment::pairwise::{
@@ -226,12 +225,12 @@ impl Scoring {
 #[pyclass(name = "Alignment", module = "roquefort")]
 pub struct Alignment {
     inner: RustAlignment,
-    x: Vec<u8>,
-    y: Vec<u8>,
+    x: Seq,
+    y: Seq,
 }
 
 impl Alignment {
-    pub fn new(inner: RustAlignment, x: Vec<u8>, y: Vec<u8>) -> Self {
+    pub fn new(inner: RustAlignment, x: Seq, y: Seq) -> Self {
         Alignment { inner, x, y }
     }
 
@@ -262,13 +261,14 @@ impl Alignment {
     /// suffix bases outside the aligned region are kept (with `-` in the
     /// other column). For `custom` mode the explicit clip operations are
     /// included. Gaps are `-`.
-    fn aligned(&self, is_x: bool) -> Vec<u8> {
+    fn aligned(&self, is_x: bool) -> Seq {
         let custom = self.inner.mode == AlignmentMode::Custom;
         let (seq, start, end, len) = if is_x {
-            (&self.x, self.inner.xstart, self.inner.xend, self.inner.xlen)
+            (&self.x.bytes, self.inner.xstart, self.inner.xend, self.inner.xlen)
         } else {
-            (&self.y, self.inner.ystart, self.inner.yend, self.inner.ylen)
+            (&self.y.bytes, self.inner.ystart, self.inner.yend, self.inner.ylen)
         };
+        let echo = if is_x { self.x.echo } else { self.y.echo };
         let (other_start, other_end, other_len) = if is_x {
             (self.inner.ystart, self.inner.yend, self.inner.ylen)
         } else {
@@ -323,7 +323,7 @@ impl Alignment {
                     }
                 }
             }
-            return out;
+            return Seq { bytes: out, echo };
         }
 
         // Prefix region: the bases outside the aligned region (implicit clip).
@@ -385,7 +385,7 @@ impl Alignment {
             out.push(if j < len - end { seq[end + j] } else { b'-' });
         }
 
-        out
+        Seq { bytes: out, echo }
     }
 }
 
@@ -461,16 +461,16 @@ impl Alignment {
     /// y column for those bases). For `custom` mode the explicit clip
     /// operations are included.
     #[getter]
-    fn x(&self) -> Vec<u8> {
-        self.aligned(true)
+    fn x<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        self.aligned(true).to_py(py)
     }
 
     /// The aligned y sequence (with `-` for gaps).
     ///
     /// See [`Alignment::x`] for the exact semantics.
     #[getter]
-    fn y(&self) -> Vec<u8> {
-        self.aligned(false)
+    fn y<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        self.aligned(false).to_py(py)
     }
 
     /// Number of bases in x that are aligned.
@@ -511,7 +511,7 @@ impl Alignment {
     /// Pretty-formatted alignment (3 lines per block, of `ncol` columns).
     fn pretty(&self, ncol: usize) -> String {
         self.inner
-            .pretty(self.x.as_slice(), self.y.as_slice(), ncol)
+            .pretty(self.x.bytes.as_slice(), self.y.bytes.as_slice(), ncol)
     }
 
     fn __eq__(&self, other: &Alignment) -> bool {
@@ -565,55 +565,27 @@ impl Aligner {
 
     /// Global alignment of x against y (x is the query, y the reference).
     #[pyo3(name = "global_")]
-    fn global(
-        &mut self,
-        py: Python<'_>,
-        x: PyBuffer<u8>,
-        y: PyBuffer<u8>,
-    ) -> PyResult<Alignment> {
-        let x = buffer_to_vec(py, &x)?;
-        let y = buffer_to_vec(py, &y)?;
-        let inner = self.inner.global(x.as_slice(), y.as_slice());
+    fn global(&mut self, x: Seq, y: Seq) -> PyResult<Alignment> {
+        let inner = self.inner.global(x.bytes.as_slice(), y.bytes.as_slice());
         Ok(Alignment::new(inner, x, y))
     }
 
     /// Semiglobal alignment of x against y (x is global, y is local).
     #[pyo3(name = "semiglobal")]
-    fn semiglobal(
-        &mut self,
-        py: Python<'_>,
-        x: PyBuffer<u8>,
-        y: PyBuffer<u8>,
-    ) -> PyResult<Alignment> {
-        let x = buffer_to_vec(py, &x)?;
-        let y = buffer_to_vec(py, &y)?;
-        let inner = self.inner.semiglobal(x.as_slice(), y.as_slice());
+    fn semiglobal(&mut self, x: Seq, y: Seq) -> PyResult<Alignment> {
+        let inner = self.inner.semiglobal(x.bytes.as_slice(), y.bytes.as_slice());
         Ok(Alignment::new(inner, x, y))
     }
 
     /// Local alignment of x against y.
-    fn local(
-        &mut self,
-        py: Python<'_>,
-        x: PyBuffer<u8>,
-        y: PyBuffer<u8>,
-    ) -> PyResult<Alignment> {
-        let x = buffer_to_vec(py, &x)?;
-        let y = buffer_to_vec(py, &y)?;
-        let inner = self.inner.local(x.as_slice(), y.as_slice());
+    fn local(&mut self, x: Seq, y: Seq) -> PyResult<Alignment> {
+        let inner = self.inner.local(x.bytes.as_slice(), y.bytes.as_slice());
         Ok(Alignment::new(inner, x, y))
     }
 
     /// Custom alignment with the clip penalties from the scoring function.
-    fn custom(
-        &mut self,
-        py: Python<'_>,
-        x: PyBuffer<u8>,
-        y: PyBuffer<u8>,
-    ) -> PyResult<Alignment> {
-        let x = buffer_to_vec(py, &x)?;
-        let y = buffer_to_vec(py, &y)?;
-        let inner = self.inner.custom(x.as_slice(), y.as_slice());
+    fn custom(&mut self, x: Seq, y: Seq) -> PyResult<Alignment> {
+        let inner = self.inner.custom(x.bytes.as_slice(), y.bytes.as_slice());
         Ok(Alignment::new(inner, x, y))
     }
 }
@@ -643,55 +615,27 @@ impl BandedAligner {
 
     /// Global alignment of x against y (x is the query, y the reference).
     #[pyo3(name = "global_")]
-    fn global(
-        &mut self,
-        py: Python<'_>,
-        x: PyBuffer<u8>,
-        y: PyBuffer<u8>,
-    ) -> PyResult<Alignment> {
-        let x = buffer_to_vec(py, &x)?;
-        let y = buffer_to_vec(py, &y)?;
-        let inner = self.inner.global(x.as_slice(), y.as_slice());
+    fn global(&mut self, x: Seq, y: Seq) -> PyResult<Alignment> {
+        let inner = self.inner.global(x.bytes.as_slice(), y.bytes.as_slice());
         Ok(Alignment::new(inner, x, y))
     }
 
     /// Semiglobal alignment of x against y (x is global, y is local).
     #[pyo3(name = "semiglobal")]
-    fn semiglobal(
-        &mut self,
-        py: Python<'_>,
-        x: PyBuffer<u8>,
-        y: PyBuffer<u8>,
-    ) -> PyResult<Alignment> {
-        let x = buffer_to_vec(py, &x)?;
-        let y = buffer_to_vec(py, &y)?;
-        let inner = self.inner.semiglobal(x.as_slice(), y.as_slice());
+    fn semiglobal(&mut self, x: Seq, y: Seq) -> PyResult<Alignment> {
+        let inner = self.inner.semiglobal(x.bytes.as_slice(), y.bytes.as_slice());
         Ok(Alignment::new(inner, x, y))
     }
 
     /// Local alignment of x against y.
-    fn local(
-        &mut self,
-        py: Python<'_>,
-        x: PyBuffer<u8>,
-        y: PyBuffer<u8>,
-    ) -> PyResult<Alignment> {
-        let x = buffer_to_vec(py, &x)?;
-        let y = buffer_to_vec(py, &y)?;
-        let inner = self.inner.local(x.as_slice(), y.as_slice());
+    fn local(&mut self, x: Seq, y: Seq) -> PyResult<Alignment> {
+        let inner = self.inner.local(x.bytes.as_slice(), y.bytes.as_slice());
         Ok(Alignment::new(inner, x, y))
     }
 
     /// Custom alignment with the clip penalties from the scoring function.
-    fn custom(
-        &mut self,
-        py: Python<'_>,
-        x: PyBuffer<u8>,
-        y: PyBuffer<u8>,
-    ) -> PyResult<Alignment> {
-        let x = buffer_to_vec(py, &x)?;
-        let y = buffer_to_vec(py, &y)?;
-        let inner = self.inner.custom(x.as_slice(), y.as_slice());
+    fn custom(&mut self, x: Seq, y: Seq) -> PyResult<Alignment> {
+        let inner = self.inner.custom(x.bytes.as_slice(), y.bytes.as_slice());
         Ok(Alignment::new(inner, x, y))
     }
 }

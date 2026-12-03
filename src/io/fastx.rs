@@ -5,11 +5,11 @@
 
 //! Pythonic wrapper for the rust-bio FASTX IO module.
 
-use pyo3::buffer::PyBuffer;
 use pyo3::prelude::*;
 
-use super::{buffer_to_vec, parse_source, py_err, source_reader, Source};
+use super::{parse_source, py_err, source_reader, Source};
 use crate::errors::err;
+use crate::seq::{Echo, Seq};
 use bio::io::fastx::Record as _;
 
 use crate::io::fasta::FastaRecord;
@@ -22,8 +22,8 @@ pub struct FastxRecord {
     kind: String, // "fasta" or "fastq"
     id: String,
     desc: Option<String>,
-    seq: Vec<u8>,
-    qual: Option<Vec<u8>>,
+    seq: Seq,
+    qual: Option<Seq>,
 }
 
 impl From<bio::io::fastx::EitherRecord> for FastxRecord {
@@ -33,15 +33,24 @@ impl From<bio::io::fastx::EitherRecord> for FastxRecord {
                 kind: "fasta".to_owned(),
                 id: f.id().to_owned(),
                 desc: f.desc().map(|d| d.to_owned()),
-                seq: f.seq().to_vec(),
+                seq: Seq {
+                    bytes: f.seq().to_vec(),
+                    echo: Echo::Bytes,
+                },
                 qual: None,
             },
             bio::io::fastx::EitherRecord::FASTQ(f) => FastxRecord {
                 kind: "fastq".to_owned(),
                 id: f.id().to_owned(),
                 desc: f.desc().map(|d| d.to_owned()),
-                seq: f.seq().to_vec(),
-                qual: Some(f.qual().to_vec()),
+                seq: Seq {
+                    bytes: f.seq().to_vec(),
+                    echo: Echo::Bytes,
+                },
+                qual: Some(Seq {
+                    bytes: f.qual().to_vec(),
+                    echo: Echo::Bytes,
+                }),
             },
         }
     }
@@ -53,14 +62,14 @@ impl FastxRecord {
             bio::io::fastx::EitherRecord::FASTQ(bio::io::fastq::Record::with_attrs(
                 &self.id,
                 self.desc.as_deref(),
-                &self.seq,
-                self.qual.as_deref().unwrap_or(b""),
+                &self.seq.bytes,
+                self.qual.as_ref().map(|q| q.bytes.as_slice()).unwrap_or(b""),
             ))
         } else {
             bio::io::fastx::EitherRecord::FASTA(bio::io::fasta::Record::with_attrs(
                 &self.id,
                 self.desc.as_deref(),
-                &self.seq,
+                &self.seq.bytes,
             ))
         }
     }
@@ -70,25 +79,21 @@ impl FastxRecord {
 impl FastxRecord {
     /// Create a new FASTA/FASTQ record. `kind` is `"fasta"` or `"fastq"`
     /// (default: `"fastq"` if `qual` is given, otherwise `"fasta"`).
-    /// `seq` and `qual` are buffer-protocol objects.
+    /// `seq` and `qual` are buffer-protocol objects or `str`.
     #[new]
     #[pyo3(signature = (id, desc = None, seq = None, qual = None, kind = None))]
     fn new(
-        py: Python<'_>,
         id: String,
         desc: Option<String>,
-        seq: Option<PyBuffer<u8>>,
-        qual: Option<PyBuffer<u8>>,
+        seq: Option<Seq>,
+        qual: Option<Seq>,
         kind: Option<String>,
     ) -> PyResult<Self> {
-        let seq = match seq {
-            Some(buf) => buffer_to_vec(py, &buf)?,
-            None => Vec::new(),
-        };
-        let qual = match qual {
-            Some(buf) => Some(buffer_to_vec(py, &buf)?),
-            None => None,
-        };
+        let seq = seq.unwrap_or(Seq {
+            bytes: Vec::new(),
+            echo: Echo::Bytes,
+        });
+        let qual = qual;
         let kind = match kind {
             Some(k) => k,
             None => {
@@ -146,39 +151,37 @@ impl FastxRecord {
 
     /// The record sequence.
     #[getter]
-    fn seq(&self) -> Vec<u8> {
-        self.seq.clone()
+    fn seq<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        self.seq.to_py(py)
     }
 
-    /// Set the record sequence. `seq` is a buffer-protocol object.
+    /// Set the record sequence. `seq` is a buffer-protocol object or `str`.
     #[setter]
-    fn set_seq(&mut self, py: Python<'_>, seq: PyBuffer<u8>) -> PyResult<()> {
-        self.seq = buffer_to_vec(py, &seq)?;
-        Ok(())
+    fn set_seq(&mut self, seq: Seq) {
+        self.seq = seq;
     }
 
     /// The base qualities (one ASCII byte per sequence base), or `None` for a
     /// FASTA record.
     #[getter]
-    fn qual(&self) -> Option<Vec<u8>> {
-        self.qual.clone()
+    fn qual<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
+        match &self.qual {
+            Some(q) => Ok(Some(q.to_py(py)?)),
+            None => Ok(None),
+        }
     }
 
-    /// Set the record quality scores. `qual` is a buffer-protocol object, or
-    /// `None` to clear the scores. Setting qualities switches the record to
-    /// `"fastq"` kind; clearing them switches it back to `"fasta"`.
+    /// Set the record quality scores. `qual` is a buffer-protocol object or
+    /// `str`, or `None` to clear the scores. Setting qualities switches the
+    /// record to `"fastq"` kind; clearing them switches it back to `"fasta"`.
     #[setter]
-    fn set_qual(&mut self, py: Python<'_>, qual: Option<PyBuffer<u8>>) -> PyResult<()> {
-        self.qual = match qual {
-            Some(buf) => Some(buffer_to_vec(py, &buf)?),
-            None => None,
-        };
+    fn set_qual(&mut self, qual: Option<Seq>) {
+        self.qual = qual;
         self.kind = if self.qual.is_some() {
             "fastq".to_owned()
         } else {
             "fasta".to_owned()
         };
-        Ok(())
     }
 
     /// Check the validity of the record. Raises `ValueError` if the id is
@@ -192,28 +195,41 @@ impl FastxRecord {
     fn is_empty(&self) -> bool {
         self.id.is_empty()
             && self.desc.is_none()
-            && self.seq.is_empty()
-            && self.qual.as_ref().map(|q| q.is_empty()).unwrap_or(true)
+            && self.seq.bytes.is_empty()
+            && self.qual.as_ref().map(|q| q.bytes.is_empty()).unwrap_or(true)
     }
 
     /// Convert this record to a `FastaRecord` (drops qualities).
     fn to_fasta(&self) -> FastaRecord {
-        FastaRecord::from(self.to_rust().to_fasta())
+        FastaRecord {
+            id: self.id.clone(),
+            desc: self.desc.clone(),
+            seq: self.seq.clone(),
+        }
     }
 
     /// Convert this record to a `FastqRecord`. `default_qual` is used to fill
     /// in qualities for a FASTA record (default: `33`, `'!'`).
     #[pyo3(signature = (default_qual = 33))]
     fn to_fastq(&self, default_qual: u8) -> FastqRecord {
-        FastqRecord::from(self.to_rust().to_fastq(default_qual))
+        let qual = self.qual.clone().unwrap_or(Seq {
+            bytes: vec![default_qual; self.seq.bytes.len()],
+            echo: Echo::Bytes,
+        });
+        FastqRecord {
+            id: self.id.clone(),
+            desc: self.desc.clone(),
+            seq: self.seq.clone(),
+            qual,
+        }
     }
 
     fn __eq__(&self, other: &FastxRecord) -> bool {
         self.kind == other.kind
             && self.id == other.id
             && self.desc == other.desc
-            && self.seq == other.seq
-            && self.qual == other.qual
+            && self.seq.bytes == other.seq.bytes
+            && self.qual.as_ref().map(|q| &q.bytes) == other.qual.as_ref().map(|q| &q.bytes)
     }
 
     fn __hash__(&self) -> u64 {
@@ -222,8 +238,8 @@ impl FastxRecord {
         self.kind.hash(&mut h);
         self.id.hash(&mut h);
         self.desc.hash(&mut h);
-        self.seq.hash(&mut h);
-        self.qual.hash(&mut h);
+        self.seq.bytes.hash(&mut h);
+        self.qual.as_ref().map(|q| &q.bytes).hash(&mut h);
         h.finish()
     }
 
@@ -233,11 +249,11 @@ impl FastxRecord {
                 Some(desc) => format!("{} {}", self.id, desc),
                 None => self.id.clone(),
             };
-            let qual = self.qual.as_deref().unwrap_or(b"");
+            let qual = self.qual.as_ref().map(|q| q.bytes.as_slice()).unwrap_or(b"");
             format!(
                 "@{}\n{}\n+\n{}\n",
                 header,
-                String::from_utf8_lossy(&self.seq),
+                String::from_utf8_lossy(&self.seq.bytes),
                 String::from_utf8_lossy(qual)
             )
         } else {
@@ -248,7 +264,7 @@ impl FastxRecord {
             format!(
                 ">{}\n{}\n",
                 header,
-                String::from_utf8_lossy(&self.seq)
+                String::from_utf8_lossy(&self.seq.bytes)
             )
         }
     }
@@ -259,7 +275,7 @@ impl FastxRecord {
             None => "None".to_string(),
         };
         let qual = match &self.qual {
-            Some(q) => format!("{:?}", String::from_utf8_lossy(q)),
+            Some(q) => format!("{:?}", String::from_utf8_lossy(&q.bytes)),
             None => "None".to_string(),
         };
         format!(
@@ -267,7 +283,7 @@ impl FastxRecord {
             self.kind,
             self.id,
             desc,
-            String::from_utf8_lossy(&self.seq),
+            String::from_utf8_lossy(&self.seq.bytes),
             qual
         )
     }

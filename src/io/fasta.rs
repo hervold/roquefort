@@ -5,19 +5,19 @@
 
 //! Pythonic wrapper for the rust-bio FASTA IO module.
 
-use pyo3::buffer::PyBuffer;
 use pyo3::prelude::*;
 
-use super::{buffer_to_vec, parse_path, parse_source, py_err, source_reader, Source};
+use super::{parse_path, parse_source, py_err, source_reader, Source};
 use crate::errors::err;
+use crate::seq::{Echo, Seq};
 
 /// A FASTA record.
 #[pyclass(name = "FastaRecord", module = "roquefort")]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FastaRecord {
-    id: String,
-    desc: Option<String>,
-    seq: Vec<u8>,
+    pub(crate) id: String,
+    pub(crate) desc: Option<String>,
+    pub(crate) seq: Seq,
 }
 
 impl From<bio::io::fasta::Record> for FastaRecord {
@@ -25,32 +25,34 @@ impl From<bio::io::fasta::Record> for FastaRecord {
         FastaRecord {
             id: record.id().to_owned(),
             desc: record.desc().map(|d| d.to_owned()),
-            seq: record.seq().to_vec(),
+            seq: Seq {
+                bytes: record.seq().to_vec(),
+                echo: Echo::Bytes,
+            },
         }
     }
 }
 
 impl FastaRecord {
     pub(crate) fn to_rust(&self) -> bio::io::fasta::Record {
-        bio::io::fasta::Record::with_attrs(&self.id, self.desc.as_deref(), &self.seq)
+        bio::io::fasta::Record::with_attrs(&self.id, self.desc.as_deref(), &self.seq.bytes)
     }
 }
 
 #[pymethods]
 impl FastaRecord {
-    /// Create a new FASTA record. `seq` is a buffer-protocol object.
+    /// Create a new FASTA record. `seq` is a buffer-protocol object or `str`.
     #[new]
     #[pyo3(signature = (id, desc = None, seq = None))]
     fn new(
-        py: Python<'_>,
         id: String,
         desc: Option<String>,
-        seq: Option<PyBuffer<u8>>,
+        seq: Option<Seq>,
     ) -> PyResult<Self> {
-        let seq = match seq {
-            Some(buf) => buffer_to_vec(py, &buf)?,
-            None => Vec::new(),
-        };
+        let seq = seq.unwrap_or(Seq {
+            bytes: Vec::new(),
+            echo: Echo::Bytes,
+        });
         Ok(FastaRecord { id, desc, seq })
     }
 
@@ -80,15 +82,14 @@ impl FastaRecord {
 
     /// The record sequence.
     #[getter]
-    fn seq(&self) -> Vec<u8> {
-        self.seq.clone()
+    fn seq<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        self.seq.to_py(py)
     }
 
-    /// Set the record sequence. `seq` is a buffer-protocol object.
+    /// Set the record sequence. `seq` is a buffer-protocol object or `str`.
     #[setter]
-    fn set_seq(&mut self, py: Python<'_>, seq: PyBuffer<u8>) -> PyResult<()> {
-        self.seq = buffer_to_vec(py, &seq)?;
-        Ok(())
+    fn set_seq(&mut self, seq: Seq) {
+        self.seq = seq;
     }
 
     /// Check the validity of the record. Raises `ValueError` if the id is
@@ -99,11 +100,11 @@ impl FastaRecord {
 
     /// Whether the record is empty (no id, no description, no sequence).
     fn is_empty(&self) -> bool {
-        self.id.is_empty() && self.desc.is_none() && self.seq.is_empty()
+        self.id.is_empty() && self.desc.is_none() && self.seq.bytes.is_empty()
     }
 
     fn __eq__(&self, other: &FastaRecord) -> bool {
-        self.id == other.id && self.desc == other.desc && self.seq == other.seq
+        self.id == other.id && self.desc == other.desc && self.seq.bytes == other.seq.bytes
     }
 
     fn __hash__(&self) -> u64 {
@@ -111,14 +112,14 @@ impl FastaRecord {
         let mut h = std::collections::hash_map::DefaultHasher::new();
         self.id.hash(&mut h);
         self.desc.hash(&mut h);
-        self.seq.hash(&mut h);
+        self.seq.bytes.hash(&mut h);
         h.finish()
     }
 
     fn __str__(&self) -> String {
         match &self.desc {
-            Some(desc) => format!(">{} {}\n{}\n", self.id, desc, String::from_utf8_lossy(&self.seq)),
-            None => format!(">{}\n{}\n", self.id, String::from_utf8_lossy(&self.seq)),
+            Some(desc) => format!(">{} {}\n{}\n", self.id, desc, String::from_utf8_lossy(&self.seq.bytes)),
+            None => format!(">{}\n{}\n", self.id, String::from_utf8_lossy(&self.seq.bytes)),
         }
     }
 
@@ -131,7 +132,7 @@ impl FastaRecord {
             "FastaRecord(id={:?}, desc={}, seq={:?})",
             self.id,
             desc,
-            String::from_utf8_lossy(&self.seq)
+            String::from_utf8_lossy(&self.seq.bytes)
         )
     }
 }
@@ -203,21 +204,20 @@ impl FastaWriter {
         Ok(())
     }
 
-    /// Write a FASTA record. `seq` is a buffer-protocol object.
+    /// Write a FASTA record. `seq` is a buffer-protocol object or `str`.
     #[pyo3(signature = (id, desc = None, seq = None))]
     fn write(
         &mut self,
-        py: Python<'_>,
         id: &str,
         desc: Option<&str>,
-        seq: Option<PyBuffer<u8>>,
+        seq: Option<Seq>,
     ) -> PyResult<()> {
         self.ensure_open()?;
-        let seq = match seq {
-            Some(buf) => buffer_to_vec(py, &buf)?,
-            None => Vec::new(),
-        };
-        self.inner.write(id, desc, &seq).map_err(py_err)
+        let seq = seq.unwrap_or(Seq {
+            bytes: Vec::new(),
+            echo: Echo::Bytes,
+        });
+        self.inner.write(id, desc, &seq.bytes).map_err(py_err)
     }
 
     /// Write a `FastaRecord`.

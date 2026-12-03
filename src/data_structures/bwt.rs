@@ -5,27 +5,34 @@
 
 //! Pythonic wrappers for the rust-bio BWT algorithms.
 
-use pyo3::buffer::PyBuffer;
 use pyo3::prelude::*;
 
 use crate::errors::err;
-use crate::pattern_matching::buffer_to_vec;
+use crate::seq::Seq;
 
 /// Calculate the Burrows-Wheeler transform of `text` given its suffix array `pos`.
 #[pyfunction]
-pub fn bwt(py: Python<'_>, text: PyBuffer<u8>, pos: Vec<usize>) -> PyResult<Vec<u8>> {
-    let text = buffer_to_vec(py, &text)?;
-    if text.is_empty() {
+pub fn bwt<'py>(
+    py: Python<'py>,
+    text: Seq,
+    pos: Vec<usize>,
+) -> PyResult<Bound<'py, PyAny>> {
+    if text.bytes.is_empty() {
         return err("text cannot be empty");
     }
-    if text.len() != pos.len() {
+    if text.bytes.len() != pos.len() {
         return err(format!(
             "text length ({}) does not match suffix array length ({})",
-            text.len(),
+            text.bytes.len(),
             pos.len()
         ));
     }
-    Ok(bio::data_structures::bwt::bwt(&text, pos.as_slice()))
+    let bytes = bio::data_structures::bwt::bwt(&text.bytes, pos.as_slice());
+    Seq {
+        bytes,
+        echo: text.echo,
+    }
+    .to_py(py)
 }
 
 /// Invert a BWT back into the original text.
@@ -33,38 +40,43 @@ pub fn bwt(py: Python<'_>, text: PyBuffer<u8>, pos: Vec<usize>) -> PyResult<Vec<
 /// Only works if the last sentinel in the original text is unique and
 /// lexicographically the smallest.
 #[pyfunction]
-pub fn invert_bwt(py: Python<'_>, bwt: PyBuffer<u8>) -> PyResult<Vec<u8>> {
-    let bwt = buffer_to_vec(py, &bwt)?;
-    if bwt.is_empty() {
+pub fn invert_bwt<'py>(
+    py: Python<'py>,
+    bwt: Seq,
+) -> PyResult<Bound<'py, PyAny>> {
+    if bwt.bytes.is_empty() {
         return err("bwt cannot be empty");
     }
-    Ok(bio::data_structures::bwt::invert_bwt(&bwt))
+    let bytes = bio::data_structures::bwt::invert_bwt(&bwt.bytes);
+    Seq {
+        bytes,
+        echo: bwt.echo,
+    }
+    .to_py(py)
 }
 
 /// Calculate the less array for a given BWT.
 #[pyfunction]
-pub fn less(py: Python<'_>, bwt: PyBuffer<u8>, alphabet: &crate::alphabets::Alphabet) -> PyResult<Vec<usize>> {
-    let bwt = buffer_to_vec(py, &bwt)?;
-    if bwt.is_empty() {
+pub fn less(bwt: Seq, alphabet: &crate::alphabets::Alphabet) -> PyResult<Vec<usize>> {
+    if bwt.bytes.is_empty() {
         return err("bwt cannot be empty");
     }
     if alphabet.is_empty_inner() {
         return err("alphabet cannot be empty");
     }
-    Ok(bio::data_structures::bwt::less(&bwt, alphabet.inner()))
+    Ok(bio::data_structures::bwt::less(&bwt.bytes, alphabet.inner()))
 }
 
 /// Calculate the bwtfind array needed for inverting the BWT.
 #[pyfunction]
-pub fn bwtfind(py: Python<'_>, bwt: PyBuffer<u8>, alphabet: &crate::alphabets::Alphabet) -> PyResult<Vec<usize>> {
-    let bwt = buffer_to_vec(py, &bwt)?;
-    if bwt.is_empty() {
+pub fn bwtfind(bwt: Seq, alphabet: &crate::alphabets::Alphabet) -> PyResult<Vec<usize>> {
+    if bwt.bytes.is_empty() {
         return err("bwt cannot be empty");
     }
     if alphabet.is_empty_inner() {
         return err("alphabet cannot be empty");
     }
-    Ok(bio::data_structures::bwt::bwtfind(&bwt, alphabet.inner()))
+    Ok(bio::data_structures::bwt::bwtfind(&bwt.bytes, alphabet.inner()))
 }
 
 /// An occurrence array implementation.
@@ -73,7 +85,7 @@ pub fn bwtfind(py: Python<'_>, bwt: PyBuffer<u8>, alphabet: &crate::alphabets::A
 #[pyclass(name = "Occ", module = "roquefort")]
 pub struct Occ {
     inner: bio::data_structures::bwt::Occ,
-    bwt: Vec<u8>,
+    bwt: Seq,
 }
 
 impl Occ {
@@ -91,13 +103,11 @@ impl Occ {
     #[new]
     #[pyo3(signature = (bwt, k, alphabet))]
     fn new(
-        py: Python<'_>,
-        bwt: PyBuffer<u8>,
+        bwt: Seq,
         k: u32,
         alphabet: &crate::alphabets::Alphabet,
     ) -> PyResult<Self> {
-        let bwt = buffer_to_vec(py, &bwt)?;
-        if bwt.is_empty() {
+        if bwt.bytes.is_empty() {
             return err("bwt cannot be empty");
         }
         if k == 0 {
@@ -106,23 +116,23 @@ impl Occ {
         if alphabet.is_empty_inner() {
             return err("alphabet cannot be empty");
         }
-        let inner = bio::data_structures::bwt::Occ::new(&bwt, k, alphabet.inner());
+        let inner = bio::data_structures::bwt::Occ::new(&bwt.bytes, k, alphabet.inner());
         Ok(Occ { inner, bwt })
     }
 
     /// Get the occurrence count of symbol `a` in BWT[..r+1].
     fn get(&self, r: usize, a: u8) -> PyResult<usize> {
-        if r >= self.bwt.len() {
+        if r >= self.bwt.bytes.len() {
             return err(format!(
                 "index out of range ({} >= {})",
                 r,
-                self.bwt.len()
+                self.bwt.bytes.len()
             ));
         }
-        Ok(self.inner.get(&self.bwt, r, a))
+        Ok(self.inner.get(&self.bwt.bytes, r, a))
     }
 
     fn __repr__(&self) -> String {
-        format!("Occ(len={})", self.bwt.len())
+        format!("Occ(len={})", self.bwt.bytes.len())
     }
 }

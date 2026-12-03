@@ -7,7 +7,6 @@
 //!
 //! Backed by `bio::seq_analysis`.
 
-use pyo3::buffer::PyBuffer;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
@@ -15,7 +14,7 @@ use bio::seq_analysis::gc::{gc3_content as gc3_content_inner, gc_content as gc_c
 use bio::seq_analysis::melting_temp::{DeTable, NnTable, TmNnParams as TmNnParamsInner, tm_nn as tm_nn_inner};
 use bio::seq_analysis::orf::{Finder, Orf as OrfInner};
 
-use crate::pattern_matching::buffer_to_vec;
+use crate::seq::Seq;
 
 // ---------------------------------------------------------------------------
 // GC content
@@ -33,9 +32,8 @@ use crate::pattern_matching::buffer_to_vec;
 /// float
 ///     GC content in ``[0, 1]``. Returns ``0.0`` for an empty sequence.
 #[pyfunction]
-pub fn gc_content(py: Python<'_>, sequence: PyBuffer<u8>) -> PyResult<f32> {
-    let sequence = buffer_to_vec(py, &sequence)?;
-    Ok(gc_content_inner(sequence))
+pub fn gc_content(sequence: Seq) -> PyResult<f32> {
+    Ok(gc_content_inner(sequence.bytes))
 }
 
 /// Return the GC content of the third codon position (positions 3, 6, 9, ...).
@@ -51,9 +49,8 @@ pub fn gc_content(py: Python<'_>, sequence: PyBuffer<u8>) -> PyResult<f32> {
 ///     GC content in ``[0, 1]``. Returns ``0.0`` if there is no third codon
 ///     position.
 #[pyfunction]
-pub fn gc3_content(py: Python<'_>, sequence: PyBuffer<u8>) -> PyResult<f32> {
-    let sequence = buffer_to_vec(py, &sequence)?;
-    Ok(gc3_content_inner(sequence))
+pub fn gc3_content(sequence: Seq) -> PyResult<f32> {
+    Ok(gc3_content_inner(sequence.bytes))
 }
 
 // ---------------------------------------------------------------------------
@@ -485,19 +482,13 @@ impl From<&TmNnParams> for TmNnParamsInner {
 #[pyfunction]
 #[pyo3(signature = (sequence, c_sequence=None, params=None))]
 pub fn tm_nn(
-    py: Python<'_>,
-    sequence: PyBuffer<u8>,
-    c_sequence: Option<PyBuffer<u8>>,
+    sequence: Seq,
+    c_sequence: Option<Seq>,
     params: Option<&TmNnParams>,
 ) -> PyResult<f64> {
-    let sequence = buffer_to_vec(py, &sequence)?;
-    let c_sequence = match c_sequence {
-        Some(cs) => Some(buffer_to_vec(py, &cs)?),
-        None => None,
-    };
     let params = params.map(|p| p.clone()).unwrap_or_else(TmNnParams::default_params);
     let inner: TmNnParamsInner = (&params).into();
-    let result = tm_nn_inner(&sequence, c_sequence.as_deref(), inner);
+    let result = tm_nn_inner(&sequence.bytes, c_sequence.as_ref().map(|c| c.bytes.as_slice()), inner);
     match result {
         Ok(tm) => Ok(tm),
         Err(e) => Err(PyErr::new::<PyValueError, _>(e)),
@@ -539,14 +530,21 @@ impl Orf {
     }
 
     /// The ORF sequence as bytes (slice of *sequence*).
-    fn sequence(&self, py: Python<'_>, sequence: PyBuffer<u8>) -> PyResult<Vec<u8>> {
-        let sequence = buffer_to_vec(py, &sequence)?;
-        if self.inner.end > sequence.len() || self.inner.start > self.inner.end {
+    fn sequence<'py>(
+        &self,
+        py: Python<'py>,
+        sequence: Seq,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        if self.inner.end > sequence.bytes.len() || self.inner.start > self.inner.end {
             return Err(PyErr::new::<PyValueError, _>(
                 "ORF is out of range for the given sequence",
             ));
         }
-        Ok(sequence[self.inner.start..self.inner.end].to_vec())
+        Seq {
+            bytes: sequence.bytes[self.inner.start..self.inner.end].to_vec(),
+            echo: sequence.echo,
+        }
+        .to_py(py)
     }
 
     fn __repr__(&self) -> String {
@@ -616,11 +614,10 @@ impl OrfFinder {
     /// Returns
     /// -------
     /// list[Orf]
-    fn find_all(&self, py: Python<'_>, sequence: PyBuffer<u8>) -> PyResult<Vec<Orf>> {
-        let sequence = buffer_to_vec(py, &sequence)?;
+    fn find_all(&self, sequence: Seq) -> PyResult<Vec<Orf>> {
         Ok(self
             .inner
-            .find_all(sequence.as_slice())
+            .find_all(sequence.bytes.as_slice())
             .map(|o| Orf { inner: o })
             .collect())
     }

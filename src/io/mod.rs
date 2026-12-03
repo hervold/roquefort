@@ -91,15 +91,3 @@ pub(crate) fn source_reader(source: &Source) -> PyResult<Box<dyn io::BufRead>> {
 pub(crate) fn py_err(error: impl std::fmt::Display) -> PyErr {
     PyErr::new::<pyo3::exceptions::PyValueError, _>(error.to_string())
 }
-
-/// Copy a buffer into an owned `Vec<u8>`.
-pub(crate) fn buffer_to_vec<'py>(py: Python<'py>, buf: &PyBuffer<u8>) -> PyResult<Vec<u8>> {
-    let slice = buf.as_slice(py).ok_or_else(|| {
-        PyErr::new::<pyo3::exceptions::PyTypeError, _>("buffer must be C-contiguous")
-    })?;
-    let mut out = Vec::with_capacity(slice.len());
-    for cell in slice {
-        out.push(cell.get());
-    }
-    Ok(out)
-}

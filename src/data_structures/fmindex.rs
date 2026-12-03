@@ -5,11 +5,10 @@
 
 //! Pythonic wrappers for the rust-bio FM-index and FMD-index.
 
-use pyo3::buffer::PyBuffer;
 use pyo3::prelude::*;
 
 use crate::errors::err;
-use crate::pattern_matching::buffer_to_vec;
+use crate::seq::Seq;
 
 use bio::data_structures::fmindex::{
     BackwardSearchResult as RustBackwardSearchResult, FMIndex as RustFMIndex,
@@ -93,19 +92,17 @@ impl FMIndex {
     #[new]
     #[pyo3(signature = (bwt, less, occ))]
     fn new(
-        py: Python<'_>,
-        bwt: PyBuffer<u8>,
+        bwt: Seq,
         less: Vec<usize>,
         occ: &crate::data_structures::bwt::Occ,
     ) -> PyResult<Self> {
-        let bwt = buffer_to_vec(py, &bwt)?;
-        if bwt.is_empty() {
+        if bwt.bytes.is_empty() {
             return err("bwt cannot be empty");
         }
         if less.is_empty() {
             return err("less cannot be empty");
         }
-        Ok(FMIndex::from_owned(bwt, less, occ.inner().clone()))
+        Ok(FMIndex::from_owned(bwt.bytes, less, occ.inner().clone()))
     }
 
     /// Get the occurrence count of symbol `a` in BWT[..r+1].
@@ -126,11 +123,9 @@ impl FMIndex {
     /// `.matched_len`.
     fn backward_search(
         &self,
-        py: Python<'_>,
-        pattern: PyBuffer<u8>,
+        pattern: Seq,
     ) -> PyResult<BackwardSearchResult> {
-        let pattern = buffer_to_vec(py, &pattern)?;
-        let result = self.inner.backward_search(pattern.iter());
+        let result = self.inner.backward_search(pattern.bytes.iter());
         Ok(match result {
             RustBackwardSearchResult::Complete(interval) => BackwardSearchResult {
                 status: "complete".to_string(),
@@ -138,7 +133,7 @@ impl FMIndex {
                     start: interval.lower as i64,
                     end: interval.upper as i64,
                 }),
-                matched_len: pattern.len(),
+                matched_len: pattern.bytes.len(),
             },
             RustBackwardSearchResult::Partial(interval, matched_len) => BackwardSearchResult {
                 status: "partial".to_string(),
@@ -301,23 +296,21 @@ impl FMDIndex {
     /// Returns a list of `Smem` objects.
     fn smems(
         &self,
-        py: Python<'_>,
-        pattern: PyBuffer<u8>,
+        pattern: Seq,
         i: usize,
         l: usize,
     ) -> PyResult<Vec<Smem>> {
-        let pattern = buffer_to_vec(py, &pattern)?;
-        if pattern.is_empty() {
+        if pattern.bytes.is_empty() {
             return err("pattern cannot be empty");
         }
-        if i >= pattern.len() {
+        if i >= pattern.bytes.len() {
             return err(format!(
                 "pattern position out of range ({} >= {})",
                 i,
-                pattern.len()
+                pattern.bytes.len()
             ));
         }
-        let matches = self.inner.smems(&pattern, i, l);
+        let matches = self.inner.smems(&pattern.bytes, i, l);
         Ok(matches
             .into_iter()
             .map(|(biinterval, pattern_position, smem_len)| {
@@ -329,15 +322,13 @@ impl FMDIndex {
     /// Find all supermaximal exact matches (of length >= l) of `pattern`.
     fn all_smems(
         &self,
-        py: Python<'_>,
-        pattern: PyBuffer<u8>,
+        pattern: Seq,
         l: usize,
     ) -> PyResult<Vec<Smem>> {
-        let pattern = buffer_to_vec(py, &pattern)?;
-        if pattern.is_empty() {
+        if pattern.bytes.is_empty() {
             return err("pattern cannot be empty");
         }
-        let matches = self.inner.all_smems(&pattern, l);
+        let matches = self.inner.all_smems(&pattern.bytes, l);
         Ok(matches
             .into_iter()
             .map(|(biinterval, pattern_position, smem_len)| {

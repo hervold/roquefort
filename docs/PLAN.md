@@ -45,8 +45,11 @@ the project.
   type/argument errors raise `TypeError`. No custom exception hierarchy
   (see "Errors" below).
 - Rust `&[u8]` / `Vec<u8>` become buffer-protocol arguments (`bytes`,
-  `bytearray`, `memoryview`, NumPy `uint8` arrays, `array.array`).
-  No lifetimes at the boundary — everything is owned.
+  `bytearray`, `memoryview`, NumPy `uint8` arrays, `array.array`), plus `str`
+  (validated ASCII). Echo: results derived from a user-supplied sequence
+  argument return the same type as the argument (`str` in → `str` out;
+  anything else in → `bytes` out). No lifetimes at the boundary —
+  everything is owned.
 
 ### Errors
 
@@ -123,7 +126,8 @@ Done in phase 2 (alignment), uncommitted:
   in `src/alignment/pairwise/mod.rs`, `banded.rs`, `poa.rs`, `sparse.rs` and
   `distance.rs`, plus NumPy-input and error-path cases.
 
-Not done yet: everything else (see roadmap).
+Not done yet: everything else (see roadmap). Phase 7 (str/bytes echo) is
+implemented — see roadmap.
 
 ## Roadmap
 
@@ -320,6 +324,53 @@ Mirror Rust tests in `stats/hmm/mod.rs`, `stats/combinatorics.rs`,
 - Fuzz/benchmark parity — deliberately not re-implemented at the Python level:
   benchmarks and fuzzing live in the upstream rust-bio repository. Python
   tests cover behavior, not performance.
+
+### Phase 7 — str/bytes echo ✅
+
+Goal: accept `str` as a sequence argument anywhere buffer-protocol objects are
+currently accepted, and echo the argument type in results derived from it:
+
+```python
+dna_revcomp("A") == "T"      # str in → str out
+dna_revcomp(b"A") == b"T"    # bytes in → bytes out
+```
+
+Design:
+
+- New `src/seq.rs`: `Echo` enum (`Str` / `Bytes`) and `Seq { bytes: Vec<u8>,
+  echo: Echo }`.
+  - Extraction helper: `PyString` → validate `is_ascii()` up front (else
+    `ValueError`) → `Echo::Str`; anything else → existing buffer-protocol path
+    → `Echo::Bytes`. `str` must be checked before the buffer fallback: `str`
+    supports the buffer protocol. ASCII validation guarantees output is always
+    valid UTF-8, so echoing cannot fail (no `unwrap()` at the boundary).
+  - Output helper: `Echo::Str` → `PyString`; `Echo::Bytes` → `PyBytes`.
+- Echo rule: results derived from a user-supplied sequence argument return
+  `str` (if the argument was `str`) or `bytes` (otherwise; non-str buffer
+  inputs — `memoryview`, NumPy arrays, `bytearray` — echo as `bytes`).
+- Objects that store sequences derived from arguments keep the echo kind
+  alongside the bytes, echoed per argument (`x=str, y=bytes` → `.x` is `str`,
+  `.y` is `bytes`): `Alignment.x`/`.y`, `DNAMotif`/`ProtMotif`
+  `degenerate_consensus()`, record getters (`FastaRecord.seq`,
+  `FastqRecord.seq`/`.qual`, `FastxRecord.seq`).
+  Echo kind is metadata: it is not stored in, nor compared by, `__eq__`/
+  `__hash__`.
+- Mixed-type arguments are supported (`x=str, y=bytes`); each output echoes
+  its own argument.
+- `POAAligner.consensus()` is derived from a graph built from the reference
+  plus every query added, so per-argument echo is ill-defined: it returns
+  `bytes`.
+- IO records: constructor and setters echo (argument supplied → echo);
+  records parsed from files return `bytes` (no provenance to echo). Readers,
+  writers and the file-path argument are unaffected.
+- Explicitly out of scope: file-derived record contents; non-sequence returns
+  (lists/ints/tuples); NumPy-as-sequence-input echo (always `bytes`).
+
+Stubs: `.pyi` overloads (`str` in → `str` out; `bytes`/buffer in → `bytes` out).
+
+Tests: echo cases for every echoing function/method (str in → str out,
+bytes in → bytes out, memoryview/NumPy in → bytes out), ASCII-validation
+`ValueError`, file-derived records return `bytes`.
 
 ## Test strategy
 

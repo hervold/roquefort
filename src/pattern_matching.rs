@@ -8,26 +8,10 @@
 //! All sequence arguments accept any buffer-protocol object (`bytes`,
 //! `bytearray`, `memoryview`, NumPy arrays of `uint8`, `array.array`, ...).
 
-use pyo3::buffer::PyBuffer;
-use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
 
 use crate::errors::err;
-
-/// Copy a buffer into an owned `Vec<u8>`.
-///
-/// The buffer must be C-contiguous and of element size 1 (the extraction
-/// itself validates the element size and format).
-pub(crate) fn buffer_to_vec<'py>(py: Python<'py>, buf: &PyBuffer<u8>) -> PyResult<Vec<u8>> {
-    let slice = buf
-        .as_slice(py)
-        .ok_or_else(|| PyErr::new::<PyTypeError, _>("buffer must be C-contiguous"))?;
-    let mut out = Vec::with_capacity(slice.len());
-    for cell in slice {
-        out.push(cell.get());
-    }
-    Ok(out)
-}
+use crate::seq::Seq;
 
 /// Check that a pattern is non-empty.
 fn check_pattern(pattern: &[u8]) -> PyResult<()> {
@@ -61,19 +45,17 @@ pub struct KMP {
 impl KMP {
     /// Create a new KMP instance for the given pattern.
     #[new]
-    fn new(py: Python<'_>, pattern: PyBuffer<u8>) -> PyResult<Self> {
-        let pattern = buffer_to_vec(py, &pattern)?;
-        check_pattern(&pattern)?;
-        Ok(KMP { pattern })
+    fn new(pattern: Seq) -> PyResult<Self> {
+        check_pattern(&pattern.bytes)?;
+        Ok(KMP { pattern: pattern.bytes })
     }
 
     /// Find all matches of the pattern in `text`.
     ///
     /// Returns a list of start positions.
-    fn find_all(&self, py: Python<'_>, text: PyBuffer<u8>) -> PyResult<Vec<usize>> {
-        let text = buffer_to_vec(py, &text)?;
+    fn find_all(&self, text: Seq) -> PyResult<Vec<usize>> {
         let kmp = bio::pattern_matching::kmp::KMP::new(self.pattern.as_slice());
-        Ok(kmp.find_all(text.as_slice()).collect())
+        Ok(kmp.find_all(text.bytes.as_slice()).collect())
     }
 }
 
@@ -89,19 +71,17 @@ pub struct Horspool {
 impl Horspool {
     /// Create a new Horspool instance for the given pattern.
     #[new]
-    fn new(py: Python<'_>, pattern: PyBuffer<u8>) -> PyResult<Self> {
-        let pattern = buffer_to_vec(py, &pattern)?;
-        check_pattern(&pattern)?;
-        Ok(Horspool { pattern })
+    fn new(pattern: Seq) -> PyResult<Self> {
+        check_pattern(&pattern.bytes)?;
+        Ok(Horspool { pattern: pattern.bytes })
     }
 
     /// Find all matches of the pattern in `text`.
     ///
     /// Returns a list of start positions.
-    fn find_all(&self, py: Python<'_>, text: PyBuffer<u8>) -> PyResult<Vec<usize>> {
-        let text = buffer_to_vec(py, &text)?;
+    fn find_all(&self, text: Seq) -> PyResult<Vec<usize>> {
         let horspool = bio::pattern_matching::horspool::Horspool::new(self.pattern.as_slice());
-        Ok(horspool.find_all(text.as_slice()).collect())
+        Ok(horspool.find_all(text.bytes.as_slice()).collect())
     }
 }
 
@@ -119,26 +99,24 @@ impl ShiftAnd {
     ///
     /// Patterns must contain less than 64 symbols.
     #[new]
-    fn new(py: Python<'_>, pattern: PyBuffer<u8>) -> PyResult<Self> {
-        let pattern = buffer_to_vec(py, &pattern)?;
-        check_pattern(&pattern)?;
-        if pattern.len() >= 64 {
+    fn new(pattern: Seq) -> PyResult<Self> {
+        check_pattern(&pattern.bytes)?;
+        if pattern.bytes.len() >= 64 {
             return err(format!(
                 "pattern too long ({} symbols, max 63)",
-                pattern.len()
+                pattern.bytes.len()
             ));
         }
         Ok(ShiftAnd {
-            inner: bio::pattern_matching::shift_and::ShiftAnd::new(pattern.as_slice()),
+            inner: bio::pattern_matching::shift_and::ShiftAnd::new(pattern.bytes.as_slice()),
         })
     }
 
     /// Find all matches of the pattern in `text`.
     ///
     /// Returns a list of start positions.
-    fn find_all(&self, py: Python<'_>, text: PyBuffer<u8>) -> PyResult<Vec<usize>> {
-        let text = buffer_to_vec(py, &text)?;
-        Ok(self.inner.find_all(text.as_slice()).collect())
+    fn find_all(&self, text: Seq) -> PyResult<Vec<usize>> {
+        Ok(self.inner.find_all(text.bytes.as_slice()).collect())
     }
 }
 
@@ -154,20 +132,18 @@ pub struct BOM {
 impl BOM {
     /// Create a new BOM instance for the given pattern.
     #[new]
-    fn new(py: Python<'_>, pattern: PyBuffer<u8>) -> PyResult<Self> {
-        let pattern = buffer_to_vec(py, &pattern)?;
-        check_pattern(&pattern)?;
+    fn new(pattern: Seq) -> PyResult<Self> {
+        check_pattern(&pattern.bytes)?;
         Ok(BOM {
-            inner: bio::pattern_matching::bom::BOM::new(pattern.as_slice()),
+            inner: bio::pattern_matching::bom::BOM::new(pattern.bytes.as_slice()),
         })
     }
 
     /// Find all matches of the pattern in `text`.
     ///
     /// Returns a list of start positions.
-    fn find_all(&self, py: Python<'_>, text: PyBuffer<u8>) -> PyResult<Vec<usize>> {
-        let text = buffer_to_vec(py, &text)?;
-        Ok(self.inner.find_all(text.as_slice()).collect())
+    fn find_all(&self, text: Seq) -> PyResult<Vec<usize>> {
+        Ok(self.inner.find_all(text.bytes.as_slice()).collect())
     }
 }
 
@@ -185,26 +161,24 @@ impl BNDM {
     ///
     /// Patterns must contain less than 64 symbols.
     #[new]
-    fn new(py: Python<'_>, pattern: PyBuffer<u8>) -> PyResult<Self> {
-        let pattern = buffer_to_vec(py, &pattern)?;
-        check_pattern(&pattern)?;
-        if pattern.len() >= 64 {
+    fn new(pattern: Seq) -> PyResult<Self> {
+        check_pattern(&pattern.bytes)?;
+        if pattern.bytes.len() >= 64 {
             return err(format!(
                 "pattern too long ({} symbols, max 63)",
-                pattern.len()
+                pattern.bytes.len()
             ));
         }
         Ok(BNDM {
-            inner: bio::pattern_matching::bndm::BNDM::new(pattern.as_slice()),
+            inner: bio::pattern_matching::bndm::BNDM::new(pattern.bytes.as_slice()),
         })
     }
 
     /// Find all matches of the pattern in `text`.
     ///
     /// Returns a list of start positions.
-    fn find_all(&self, py: Python<'_>, text: PyBuffer<u8>) -> PyResult<Vec<usize>> {
-        let text = buffer_to_vec(py, &text)?;
-        Ok(self.inner.find_all(text.as_slice()).collect())
+    fn find_all(&self, text: Seq) -> PyResult<Vec<usize>> {
+        Ok(self.inner.find_all(text.bytes.as_slice()).collect())
     }
 }
 
@@ -242,17 +216,14 @@ impl Ukkonen {
     /// edit distance.
     fn find_all_end(
         &mut self,
-        py: Python<'_>,
-        pattern: PyBuffer<u8>,
-        text: PyBuffer<u8>,
+        pattern: Seq,
+        text: Seq,
         k: usize,
     ) -> PyResult<Vec<(usize, usize)>> {
-        let pattern = buffer_to_vec(py, &pattern)?;
-        let text = buffer_to_vec(py, &text)?;
-        check_pattern(&pattern)?;
+        check_pattern(&pattern.bytes)?;
         let matches = self
             .inner
-            .find_all_end(pattern.as_slice(), text.as_slice(), k);
+            .find_all_end(pattern.bytes.as_slice(), text.bytes.as_slice(), k);
         Ok(matches.collect())
     }
 }
@@ -272,21 +243,19 @@ impl Myers {
     ///
     /// Patterns must contain at most 64 symbols.
     #[new]
-    fn new(py: Python<'_>, pattern: PyBuffer<u8>) -> PyResult<Self> {
-        let pattern = buffer_to_vec(py, &pattern)?;
-        check_pattern_len(&pattern)?;
+    fn new(pattern: Seq) -> PyResult<Self> {
+        check_pattern_len(&pattern.bytes)?;
         Ok(Myers {
-            inner: bio::pattern_matching::myers::Myers::new(pattern.as_slice()),
+            inner: bio::pattern_matching::myers::Myers::new(pattern.bytes.as_slice()),
         })
     }
 
     /// Calculate the edit distance of the pattern to the given text.
-    fn distance(&self, py: Python<'_>, text: PyBuffer<u8>) -> PyResult<u8> {
-        let text = buffer_to_vec(py, &text)?;
-        if text.is_empty() {
+    fn distance(&self, text: Seq) -> PyResult<u8> {
+        if text.bytes.is_empty() {
             return err("text cannot be empty");
         }
-        Ok(self.inner.distance(text.as_slice()))
+        Ok(self.inner.distance(text.bytes.as_slice()))
     }
 
     /// Find all matches of the pattern in `text` with edit distance up to `max_dist`.
@@ -295,27 +264,24 @@ impl Myers {
     /// (0-based) position of the last matching symbol.
     fn find_all_end(
         &self,
-        py: Python<'_>,
-        text: PyBuffer<u8>,
+        text: Seq,
         max_dist: u8,
     ) -> PyResult<Vec<(usize, u8)>> {
-        let text = buffer_to_vec(py, &text)?;
-        Ok(self.inner.find_all_end(text.as_slice(), max_dist).collect())
+        Ok(self.inner.find_all_end(text.bytes.as_slice(), max_dist).collect())
     }
 
     /// Find the best match of the pattern in `text`.
     ///
     /// Returns a `(end, distance)` tuple. Raises `ValueError` if no match is
     /// found.
-    fn find_best_end(&self, py: Python<'_>, text: PyBuffer<u8>) -> PyResult<(usize, u8)> {
-        let text = buffer_to_vec(py, &text)?;
+    fn find_best_end(&self, text: Seq) -> PyResult<(usize, u8)> {
         let mut best: Option<(usize, u8)> = None;
-        for (end, dist) in self.inner.find_all_end(text.as_slice(), u8::MAX) {
+        for (end, dist) in self.inner.find_all_end(text.bytes.as_slice(), u8::MAX) {
             if best.map_or(true, |(_, d)| dist < d) {
                 best = Some((end, dist));
             }
         }
-        best.ok_or_else(|| PyErr::new::<PyValueError, _>("no matches found"))
+        best.ok_or_else(|| PyErr::new::<pyo3::exceptions::PyValueError, _>("no matches found"))
     }
 
     /// Find all matches of the pattern in `text` with edit distance up to `max_dist`.
@@ -325,12 +291,10 @@ impl Myers {
     /// (`end` is exclusive).
     fn find_all(
         &mut self,
-        py: Python<'_>,
-        text: PyBuffer<u8>,
+        text: Seq,
         max_dist: u8,
     ) -> PyResult<Vec<(usize, usize, u8)>> {
-        let text = buffer_to_vec(py, &text)?;
-        Ok(self.inner.find_all(text.as_slice(), max_dist).collect())
+        Ok(self.inner.find_all(text.bytes.as_slice(), max_dist).collect())
     }
 }
 
@@ -351,9 +315,8 @@ impl MyersBuilder {
 
     /// Allow `byte` (e.g. `b'N'`) to match all `equivalents` in the text,
     /// as well as itself. Can be called multiple times with the same symbol.
-    fn ambig(&mut self, py: Python<'_>, byte: u8, equivalents: PyBuffer<u8>) -> PyResult<()> {
-        let equivalents = buffer_to_vec(py, &equivalents)?;
-        self.inner.ambig(byte, equivalents.iter());
+    fn ambig(&mut self, byte: u8, equivalents: Seq) -> PyResult<()> {
+        self.inner.ambig(byte, equivalents.bytes.iter());
         Ok(())
     }
 
@@ -364,11 +327,10 @@ impl MyersBuilder {
     }
 
     /// Build a Myers instance (bit vector type u64, patterns up to 64 symbols).
-    fn build(&self, py: Python<'_>, pattern: PyBuffer<u8>) -> PyResult<Myers> {
-        let pattern = buffer_to_vec(py, &pattern)?;
-        check_pattern_len(&pattern)?;
+    fn build(&self, pattern: Seq) -> PyResult<Myers> {
+        check_pattern_len(&pattern.bytes)?;
         Ok(Myers {
-            inner: self.inner.build_64(pattern.as_slice()),
+            inner: self.inner.build_64(pattern.bytes.as_slice()),
         })
     }
 }

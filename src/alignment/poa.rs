@@ -5,12 +5,11 @@
 
 //! Pythonic wrapper for the rust-bio partial-order aligner.
 
-use pyo3::buffer::PyBuffer;
 use pyo3::prelude::*;
 
 use crate::alignment::Scoring;
 use crate::errors::err;
-use crate::pattern_matching::buffer_to_vec;
+use crate::seq::Seq;
 
 use bio::alignment::poa::{Alignment as RustPoaAlignment, Aligner as RustPoaAligner};
 use bio::alignment::pairwise::MatchParams;
@@ -115,18 +114,18 @@ impl PoaAlignment {
 pub struct POAAligner {
     inner: RustPoaAligner<MatchParams>,
     /// The reference plus all queries added to the graph so far.
-    sequences: Vec<Vec<u8>>,
+    sequences: Vec<Seq>,
     /// The last query aligned but not yet added to the graph.
-    pending_query: Option<Vec<u8>>,
+    pending_query: Option<Seq>,
 }
 
 impl POAAligner {
     fn align_and_track(
         slf: &mut PyRefMut<'_, Self>,
-        query: Vec<u8>,
+        query: Seq,
         f: impl FnOnce(&mut RustPoaAligner<MatchParams>, &[u8]),
     ) {
-        f(&mut slf.inner, query.as_slice());
+        f(&mut slf.inner, query.bytes.as_slice());
         slf.pending_query = Some(query);
     }
 }
@@ -135,17 +134,12 @@ impl POAAligner {
 impl POAAligner {
     /// Create a new POA aligner for the given reference sequence.
     #[new]
-    fn new(
-        py: Python<'_>,
-        scoring: &Scoring,
-        reference: PyBuffer<u8>,
-    ) -> PyResult<Self> {
-        let reference = buffer_to_vec(py, &reference)?;
-        if reference.is_empty() {
+    fn new(scoring: &Scoring, reference: Seq) -> PyResult<Self> {
+        if reference.bytes.is_empty() {
             return err("reference cannot be empty");
         }
         Ok(POAAligner {
-            inner: RustPoaAligner::new(scoring.inner.clone(), reference.as_slice()),
+            inner: RustPoaAligner::new(scoring.inner.clone(), reference.bytes.as_slice()),
             sequences: vec![reference],
             pending_query: None,
         })
@@ -155,10 +149,8 @@ impl POAAligner {
     #[pyo3(name = "global_")]
     fn global<'py>(
         mut slf: PyRefMut<'py, Self>,
-        py: Python<'py>,
-        query: PyBuffer<u8>,
+        query: Seq,
     ) -> PyResult<PyRefMut<'py, Self>> {
-        let query = buffer_to_vec(py, &query)?;
         Self::align_and_track(&mut slf, query, |inner, q| {
             let _ = inner.global(q);
         });
@@ -169,10 +161,8 @@ impl POAAligner {
     #[pyo3(name = "semiglobal")]
     fn semiglobal<'py>(
         mut slf: PyRefMut<'py, Self>,
-        py: Python<'py>,
-        query: PyBuffer<u8>,
+        query: Seq,
     ) -> PyResult<PyRefMut<'py, Self>> {
-        let query = buffer_to_vec(py, &query)?;
         Self::align_and_track(&mut slf, query, |inner, q| {
             let _ = inner.semiglobal(q);
         });
@@ -182,10 +172,8 @@ impl POAAligner {
     /// Locally align a query against the graph.
     fn local<'py>(
         mut slf: PyRefMut<'py, Self>,
-        py: Python<'py>,
-        query: PyBuffer<u8>,
+        query: Seq,
     ) -> PyResult<PyRefMut<'py, Self>> {
-        let query = buffer_to_vec(py, &query)?;
         Self::align_and_track(&mut slf, query, |inner, q| {
             let _ = inner.local(q);
         });
@@ -196,10 +184,8 @@ impl POAAligner {
     /// the scoring function).
     fn custom<'py>(
         mut slf: PyRefMut<'py, Self>,
-        py: Python<'py>,
-        query: PyBuffer<u8>,
+        query: Seq,
     ) -> PyResult<PyRefMut<'py, Self>> {
-        let query = buffer_to_vec(py, &query)?;
         Self::align_and_track(&mut slf, query, |inner, q| {
             let _ = inner.custom(q);
         });
@@ -211,11 +197,9 @@ impl POAAligner {
     #[pyo3(name = "global_banded")]
     fn global_banded<'py>(
         mut slf: PyRefMut<'py, Self>,
-        py: Python<'py>,
-        query: PyBuffer<u8>,
+        query: Seq,
         bandwidth: usize,
     ) -> PyResult<PyRefMut<'py, Self>> {
-        let query = buffer_to_vec(py, &query)?;
         Self::align_and_track(&mut slf, query, |inner, q| {
             let _ = inner.global_banded(q, bandwidth);
         });
@@ -261,7 +245,7 @@ impl POAAligner {
     /// Pretty-formatted consensus + sequences (`ncol` columns per block).
     fn pretty(&self, ncol: usize) -> String {
         let consensus = self.inner.consensus();
-        let seqs: Vec<&[u8]> = self.sequences.iter().map(|s| s.as_slice()).collect();
+        let seqs: Vec<&[u8]> = self.sequences.iter().map(|s| s.bytes.as_slice()).collect();
         self.inner.alignment().pretty(
             consensus.as_slice(),
             seqs,

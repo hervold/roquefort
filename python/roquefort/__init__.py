@@ -3,9 +3,11 @@
 This package exposes rust-bio's pattern matching, alignment, and (over time)
 data structure, IO and statistics algorithms through a Pythonic API.
 
-Sequences are accepted as ``bytes``, ``bytearray``, ``memoryview`` or NumPy
-arrays of ``uint8``. All algorithms raise :class:`ValueError` on invalid input
-(e.g. empty or over-long patterns) instead of panicking.
+Sequences are accepted as ``str`` (ASCII-validated), ``bytes``, ``bytearray``,
+``memoryview`` or NumPy arrays of ``uint8``. Results derived from a
+user-supplied sequence echo the argument's kind: ``str`` in → ``str`` out,
+buffer in → ``bytes`` out. All algorithms raise :class:`ValueError` on
+invalid input (e.g. empty or over-long patterns) instead of panicking.
 """
 
 from ._roquefort import (

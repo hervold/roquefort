@@ -5,11 +5,10 @@
 
 //! Pythonic wrapper for the rust-bio `WaveletMatrix`.
 
-use pyo3::buffer::PyBuffer;
 use pyo3::prelude::*;
 
 use crate::errors::err;
-use crate::pattern_matching::buffer_to_vec;
+use crate::seq::Seq;
 
 /// A wavelet matrix for a DNA alphabet plus sentinel symbol.
 ///
@@ -26,20 +25,19 @@ impl WaveletMatrix {
     /// Construct a new wavelet matrix for the given text.
     #[new]
     #[pyo3(signature = (text))]
-    fn new(py: Python<'_>, text: PyBuffer<u8>) -> PyResult<Self> {
-        let text = buffer_to_vec(py, &text)?;
-        if text.is_empty() {
+    fn new(text: Seq) -> PyResult<Self> {
+        if text.bytes.is_empty() {
             return err("text cannot be empty");
         }
-        if let Some(&c) = text.iter().find(|&&c| c > 127) {
+        if let Some(&c) = text.bytes.iter().find(|&&c| c > 127) {
             return err(format!(
                 "symbol {} is out of range (0..=127)",
                 c
             ));
         }
-        let inner = bio::data_structures::wavelet_matrix::WaveletMatrix::new(&text);
+        let inner = bio::data_structures::wavelet_matrix::WaveletMatrix::new(&text.bytes);
         Ok(WaveletMatrix {
-            width: text.len(),
+            width: text.bytes.len(),
             inner,
         })
     }

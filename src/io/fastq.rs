@@ -5,20 +5,20 @@
 
 //! Pythonic wrapper for the rust-bio FASTQ IO module.
 
-use pyo3::buffer::PyBuffer;
 use pyo3::prelude::*;
 
-use super::{buffer_to_vec, parse_path, parse_source, py_err, source_reader, Source};
+use super::{parse_path, parse_source, py_err, source_reader, Source};
 use crate::errors::err;
+use crate::seq::{Echo, Seq};
 
 /// A FASTQ record.
 #[pyclass(name = "FastqRecord", module = "roquefort")]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FastqRecord {
-    id: String,
-    desc: Option<String>,
-    seq: Vec<u8>,
-    qual: Vec<u8>,
+    pub(crate) id: String,
+    pub(crate) desc: Option<String>,
+    pub(crate) seq: Seq,
+    pub(crate) qual: Seq,
 }
 
 impl From<bio::io::fastq::Record> for FastqRecord {
@@ -26,38 +26,48 @@ impl From<bio::io::fastq::Record> for FastqRecord {
         FastqRecord {
             id: record.id().to_owned(),
             desc: record.desc().map(|d| d.to_owned()),
-            seq: record.seq().to_vec(),
-            qual: record.qual().to_vec(),
+            seq: Seq {
+                bytes: record.seq().to_vec(),
+                echo: Echo::Bytes,
+            },
+            qual: Seq {
+                bytes: record.qual().to_vec(),
+                echo: Echo::Bytes,
+            },
         }
     }
 }
 
 impl FastqRecord {
     pub(crate) fn to_rust(&self) -> bio::io::fastq::Record {
-        bio::io::fastq::Record::with_attrs(&self.id, self.desc.as_deref(), &self.seq, &self.qual)
+        bio::io::fastq::Record::with_attrs(
+            &self.id,
+            self.desc.as_deref(),
+            &self.seq.bytes,
+            &self.qual.bytes,
+        )
     }
 }
 
 #[pymethods]
 impl FastqRecord {
-    /// Create a new FASTQ record. `seq` and `qual` are buffer-protocol objects.
+    /// Create a new FASTQ record. `seq` and `qual` are buffer-protocol objects or `str`.
     #[new]
     #[pyo3(signature = (id, desc = None, seq = None, qual = None))]
     fn new(
-        py: Python<'_>,
         id: String,
         desc: Option<String>,
-        seq: Option<PyBuffer<u8>>,
-        qual: Option<PyBuffer<u8>>,
+        seq: Option<Seq>,
+        qual: Option<Seq>,
     ) -> PyResult<Self> {
-        let seq = match seq {
-            Some(buf) => buffer_to_vec(py, &buf)?,
-            None => Vec::new(),
-        };
-        let qual = match qual {
-            Some(buf) => buffer_to_vec(py, &buf)?,
-            None => Vec::new(),
-        };
+        let seq = seq.unwrap_or(Seq {
+            bytes: Vec::new(),
+            echo: Echo::Bytes,
+        });
+        let qual = qual.unwrap_or(Seq {
+            bytes: Vec::new(),
+            echo: Echo::Bytes,
+        });
         Ok(FastqRecord {
             id,
             desc,
@@ -92,21 +102,20 @@ impl FastqRecord {
 
     /// The record sequence.
     #[getter]
-    fn seq(&self) -> Vec<u8> {
-        self.seq.clone()
+    fn seq<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        self.seq.to_py(py)
     }
 
-    /// Set the record sequence. `seq` is a buffer-protocol object.
+    /// Set the record sequence. `seq` is a buffer-protocol object or `str`.
     #[setter]
-    fn set_seq(&mut self, py: Python<'_>, seq: PyBuffer<u8>) -> PyResult<()> {
-        self.seq = buffer_to_vec(py, &seq)?;
-        Ok(())
+    fn set_seq(&mut self, seq: Seq) {
+        self.seq = seq;
     }
 
     /// The base qualities (one ASCII byte per sequence base).
     #[getter]
-    fn qual(&self) -> Vec<u8> {
-        self.qual.clone()
+    fn qual<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        self.qual.to_py(py)
     }
 
     /// Check the validity of the record. Raises `ValueError` if the id is
@@ -121,15 +130,15 @@ impl FastqRecord {
     fn is_empty(&self) -> bool {
         self.id.is_empty()
             && self.desc.is_none()
-            && self.seq.is_empty()
-            && self.qual.is_empty()
+            && self.seq.bytes.is_empty()
+            && self.qual.bytes.is_empty()
     }
 
     fn __eq__(&self, other: &FastqRecord) -> bool {
         self.id == other.id
             && self.desc == other.desc
-            && self.seq == other.seq
-            && self.qual == other.qual
+            && self.seq.bytes == other.seq.bytes
+            && self.qual.bytes == other.qual.bytes
     }
 
     fn __hash__(&self) -> u64 {
@@ -137,8 +146,8 @@ impl FastqRecord {
         let mut h = std::collections::hash_map::DefaultHasher::new();
         self.id.hash(&mut h);
         self.desc.hash(&mut h);
-        self.seq.hash(&mut h);
-        self.qual.hash(&mut h);
+        self.seq.bytes.hash(&mut h);
+        self.qual.bytes.hash(&mut h);
         h.finish()
     }
 
@@ -150,8 +159,8 @@ impl FastqRecord {
         format!(
             "@{}\n{}\n+\n{}\n",
             header,
-            String::from_utf8_lossy(&self.seq),
-            String::from_utf8_lossy(&self.qual)
+            String::from_utf8_lossy(&self.seq.bytes),
+            String::from_utf8_lossy(&self.qual.bytes)
         )
     }
 
@@ -164,8 +173,8 @@ impl FastqRecord {
             "FastqRecord(id={:?}, desc={}, seq={:?}, qual={:?})",
             self.id,
             desc,
-            String::from_utf8_lossy(&self.seq),
-            String::from_utf8_lossy(&self.qual)
+            String::from_utf8_lossy(&self.seq.bytes),
+            String::from_utf8_lossy(&self.qual.bytes)
         )
     }
 }
@@ -229,26 +238,25 @@ impl FastqWriter {
         })
     }
 
-    /// Write a FASTQ record. `seq` and `qual` are buffer-protocol objects.
+    /// Write a FASTQ record. `seq` and `qual` are buffer-protocol objects or `str`.
     #[pyo3(signature = (id, desc = None, seq = None, qual = None))]
     fn write(
         &mut self,
-        py: Python<'_>,
         id: &str,
         desc: Option<&str>,
-        seq: Option<PyBuffer<u8>>,
-        qual: Option<PyBuffer<u8>>,
+        seq: Option<Seq>,
+        qual: Option<Seq>,
     ) -> PyResult<()> {
         self.ensure_open()?;
-        let seq = match seq {
-            Some(buf) => buffer_to_vec(py, &buf)?,
-            None => Vec::new(),
-        };
-        let qual = match qual {
-            Some(buf) => buffer_to_vec(py, &buf)?,
-            None => Vec::new(),
-        };
-        self.inner.write(id, desc, &seq, &qual).map_err(py_err)
+        let seq = seq.unwrap_or(Seq {
+            bytes: Vec::new(),
+            echo: Echo::Bytes,
+        });
+        let qual = qual.unwrap_or(Seq {
+            bytes: Vec::new(),
+            echo: Echo::Bytes,
+        });
+        self.inner.write(id, desc, &seq.bytes, &qual.bytes).map_err(py_err)
     }
 
     /// Write a `FastqRecord`.

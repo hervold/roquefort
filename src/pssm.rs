@@ -7,14 +7,13 @@
 //!
 //! Backed by `bio::pattern_matching::pssm`.
 
-use pyo3::buffer::PyBuffer;
 use pyo3::exceptions::{PyValueError};
 use pyo3::prelude::*;
 
 use bio::pattern_matching::pssm::{DNAMotif as DNAMotifInner, ProtMotif as ProtMotifInner, ScoredPos as ScoredPosInner};
 use bio::pattern_matching::pssm::Motif as _;
 
-use crate::pattern_matching::buffer_to_vec;
+use crate::seq::{Echo, Seq};
 
 fn motif_err(e: bio::pattern_matching::pssm::Error) -> PyErr {
     PyErr::new::<PyValueError, _>(e.to_string())
@@ -59,6 +58,7 @@ impl ScoredPos {
 #[derive(Clone)]
 pub struct DNAMotif {
     inner: DNAMotifInner,
+    echo: Echo,
 }
 
 #[pymethods]
@@ -75,14 +75,16 @@ impl DNAMotif {
     ///     Pseudocount for each monomer (4 values). Defaults to 0.5.
     #[staticmethod]
     #[pyo3(signature = (seqs, pseudos=None))]
-    fn from_seqs(py: Python<'_>, seqs: Vec<PyBuffer<u8>>, pseudos: Option<Vec<f32>>) -> PyResult<Self> {
-        let seqs: Vec<Vec<u8>> = seqs
-            .iter()
-            .map(|s| buffer_to_vec(py, s))
-            .collect::<PyResult<Vec<_>>>()?;
+    fn from_seqs(seqs: Vec<Seq>, pseudos: Option<Vec<f32>>) -> PyResult<Self> {
+        let echo = if seqs.iter().all(|s| s.echo == Echo::Str) {
+            Echo::Str
+        } else {
+            Echo::Bytes
+        };
+        let seqs: Vec<Vec<u8>> = seqs.iter().map(|s| s.bytes.clone()).collect();
         let inner = DNAMotifInner::from_seqs(&seqs, pseudos.as_deref())
             .map_err(motif_err)?;
-        Ok(DNAMotif { inner })
+        Ok(DNAMotif { inner, echo })
     }
 
     /// Motif length in nucleotides.
@@ -118,8 +120,12 @@ impl DNAMotif {
     }
 
     /// Degenerate consensus sequence as bytes (IUPAC codes).
-    fn degenerate_consensus(&self) -> Vec<u8> {
-        self.inner.degenerate_consensus()
+    fn degenerate_consensus<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        Seq {
+            bytes: self.inner.degenerate_consensus(),
+            echo: self.echo,
+        }
+        .to_py(py)
     }
 
     /// Score a query sequence.
@@ -133,11 +139,10 @@ impl DNAMotif {
     /// -------
     /// ScoredPos
     ///     Best-match position, normalized score and per-position scores.
-    fn score(&self, py: Python<'_>, seq: PyBuffer<u8>) -> PyResult<ScoredPos> {
-        let seq = buffer_to_vec(py, &seq)?;
+    fn score(&self, seq: Seq) -> PyResult<ScoredPos> {
         let pos = self
             .inner
-            .score(seq.as_slice())
+            .score(seq.bytes.as_slice())
             .map_err(motif_err)?;
         Ok(ScoredPos { inner: pos })
     }
@@ -154,6 +159,7 @@ impl DNAMotif {
 #[derive(Clone)]
 pub struct ProtMotif {
     inner: ProtMotifInner,
+    echo: Echo,
 }
 
 fn valid_protein_mono(m: u8) -> bool {
@@ -181,11 +187,13 @@ impl ProtMotif {
     ///     Pseudocount for each monomer (20 values). Defaults to 0.5.
     #[staticmethod]
     #[pyo3(signature = (seqs, pseudos=None))]
-    fn from_seqs(py: Python<'_>, seqs: Vec<PyBuffer<u8>>, pseudos: Option<Vec<f32>>) -> PyResult<Self> {
-        let seqs: Vec<Vec<u8>> = seqs
-            .iter()
-            .map(|s| buffer_to_vec(py, s))
-            .collect::<PyResult<Vec<_>>>()?;
+    fn from_seqs(seqs: Vec<Seq>, pseudos: Option<Vec<f32>>) -> PyResult<Self> {
+        let echo = if seqs.iter().all(|s| s.echo == Echo::Str) {
+            Echo::Str
+        } else {
+            Echo::Bytes
+        };
+        let seqs: Vec<Vec<u8>> = seqs.iter().map(|s| s.bytes.clone()).collect();
         for seq in &seqs {
             for &m in seq {
                 if !valid_protein_mono(m) {
@@ -198,7 +206,7 @@ impl ProtMotif {
         }
         let inner = ProtMotifInner::from_seqs(&seqs, pseudos.as_deref())
             .map_err(motif_err)?;
-        Ok(ProtMotif { inner })
+        Ok(ProtMotif { inner, echo })
     }
 
     /// Motif length in residues.
@@ -234,8 +242,12 @@ impl ProtMotif {
     }
 
     /// Degenerate consensus sequence as bytes (single-letter codes).
-    fn degenerate_consensus(&self) -> Vec<u8> {
-        self.inner.degenerate_consensus()
+    fn degenerate_consensus<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        Seq {
+            bytes: self.inner.degenerate_consensus(),
+            echo: self.echo,
+        }
+        .to_py(py)
     }
 
     /// Score a query sequence.
@@ -249,11 +261,10 @@ impl ProtMotif {
     /// -------
     /// ScoredPos
     ///     Best-match position, normalized score and per-position scores.
-    fn score(&self, py: Python<'_>, seq: PyBuffer<u8>) -> PyResult<ScoredPos> {
-        let seq = buffer_to_vec(py, &seq)?;
+    fn score(&self, seq: Seq) -> PyResult<ScoredPos> {
         let pos = self
             .inner
-            .score(seq.as_slice())
+            .score(seq.bytes.as_slice())
             .map_err(motif_err)?;
         Ok(ScoredPos { inner: pos })
     }
